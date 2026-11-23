@@ -115,6 +115,7 @@ class StatsHub:
         self._lock = threading.Lock()
         self._flows: dict[tuple, FlowStats] = {}
         self._latest: dict[int, tuple] = {}
+        self._tcp_info: dict[tuple, dict] = {}  # TCP 흐름의 송신자 주소 -> sender가 보고한 커널 카운터
 
     def record(self, transport_proto: int, pkt: Packet, recv_ts_ns: int, peer) -> None:
         # 헤더의 proto 필드가 아니라, 실제로 받은 소켓의 종류(transport_proto)로 분류한다.
@@ -127,6 +128,14 @@ class StatsHub:
             self._latest[transport_proto] = key
             flow.add(pkt.seq, pkt.send_ts_ns, recv_ts_ns, protocol.HEADER_SIZE + len(pkt.payload))
 
+    def record_tcp_info(self, peer: tuple, info: dict) -> None:
+        """sender가 제어 채널로 보낸 TCP 커널 카운터를 저장한다 (누적값이라 최신 값으로 덮어씀)."""
+        with self._lock:
+            self._tcp_info.pop(peer, None)
+            self._tcp_info[peer] = info  # 다시 넣어서 dict 순서상 가장 최근 항목이 되게 함
+            while len(self._tcp_info) > MAX_FLOWS:
+                del self._tcp_info[next(iter(self._tcp_info))]
+
     def snapshot(self, now_ns: int | None = None) -> dict:
         now = time.time_ns() if now_ns is None else now_ns
         with self._lock:
@@ -134,6 +143,9 @@ class StatsHub:
             for proto, name in PROTO_NAMES.items():
                 key = self._latest.get(proto)
                 out[name] = self._flows[key].snapshot(now) if key else None
+            if out["tcp"] is not None:
+                info = self._tcp_info.get(self._latest[protocol.PROTO_TCP][1])
+                out["tcp"]["tcp_info"] = dict(info) if info else None
             return out
 
     def _evict_old(self) -> None:
@@ -143,6 +155,8 @@ class StatsHub:
                 break
             if key not in latest:
                 del self._flows[key]
+                if key[0] == protocol.PROTO_TCP:
+                    self._tcp_info.pop(key[1], None)
 
 
 def _percentile(values, q: float) -> float | None:

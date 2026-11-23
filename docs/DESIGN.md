@@ -82,34 +82,36 @@ server.py --http raw|stdlib
 
 ## 5. 손실/지연 주입 (macOS)
 
-### 주 방법: dummynet (`dnctl` + `pfctl` anchor)
+### 주 방법: dummynet (`dnctl` + `pfctl` 하위 anchor)
+
+**메인 룰셋은 건드리지 않는다** (2026-11-23 변경).
+- macOS 기본 `/etc/pf.conf`는 부팅할 때 자동으로 로드되고, 안에 `dummynet-anchor "com.apple/*"`가 들어 있다.
+- 같은 파일 주석에 "메인 룰셋을 flush하지 말 것"이라고 적혀 있다.
+- 그래서 우리 규칙은 와일드카드가 평가하는 하위 anchor `com.apple/packetlab`에만 넣는다.
 
 ```
-netem_on.sh  --loss 0.05 --delay 50ms
-  1) 현재 상태 스냅샷 저장 (아래 검증 항목)
-  2) dnctl pipe 1 config delay .. plr ..
-  3) /etc/pf.conf + 'dummynet-anchor "packetlab"' + 'anchor "packetlab"' 로드
-  4) anchor에 "dummynet in quick on lo0 proto {tcp,udp} ... port {9001,9002} pipe 1" 로드
-  5) pfctl -E → 반환된 토큰을 .netem_state에 저장
-netem_off.sh
-  1) pfctl -a packetlab -F all     (anchor 규칙 제거)
-  2) dnctl -q flush                (pipe 제거)
-  3) pfctl -f /etc/pf.conf         (원래 메인 룰셋 복구)
-  4) pfctl -X <토큰>                (내가 켠 참조만 해제 → 원래 꺼져 있었으면 다시 꺼짐)
+netem_on.sh  --loss 0.05 --delay 50 --target both|tcp|udp
+  1) 메인 룰셋에 dummynet-anchor "com.apple/*"가 있는지 확인 (없으면 중단)
+  2) dnctl pipe 9000 config delay .. plr ..
+  3) anchor com.apple/packetlab에 "dummynet in quick on lo0 proto {tcp,udp} ... port {9001,9002} pipe 9000" 로드
+  4) (처음 켤 때만) pfctl -E → 반환된 토큰을 /var/run/packetlab-netem.state에 저장
+netem_off.sh   (여러 번 실행해도 안전)
+  1) anchor에 빈 룰셋 로드 + -F dummynet   (우리 규칙만 제거)
+  2) dnctl pipe delete 9000                (우리 pipe만 제거, 다른 pipe는 그대로)
+  3) pfctl -X <토큰>                        (우리가 켠 참조만 반납)
 ```
 
 `pfctl -E`와 `-X`는 참조 카운트 방식이다. 그래서 시스템이 원래 pf를 켜 두었다면 그 상태를 건드리지 않는다.
 
 ### netem_off.sh 검증 절차 (마일스톤 4)
 
-sudo는 사용자가 터미널에서 직접 실행한다. 이 절차를 `scripts/netem_check.sh`로 만든다.
+sudo는 사용자가 터미널에서 직접 실행한다. 이 절차를 `scripts/netem_check.sh`로 만들었다.
 
-1. `snapshot before`: 다음 출력을 파일로 저장한다.
-   - `pfctl -s info | head -1` (Enabled/Disabled)
-   - `pfctl -s rules`
-   - `pfctl -s nat`
-   - `pfctl -s dummynet`
-   - `pfctl -s Anchors`
+1. `snapshot before`: 다음 출력을 파일로 저장한다. 카운터나 가동 시간처럼 저절로 바뀌는 값은 뺀다.
+   - pf 상태 (Enabled/Disabled)
+   - enable 참조 목록 (`pfctl -s References`)
+   - 메인 룰셋: `pfctl -s rules`, `-s nat`, `-s dummynet`
+   - com.apple 하위 anchor 목록과 우리 anchor의 규칙
    - `dnctl list`
 2. `netem_on.sh`를 실행한 뒤, 상태가 **실제로 바뀌었는지** 확인한다 (pipe와 anchor 규칙이 존재해야 함).
 3. `netem_off.sh`를 실행한 뒤 `snapshot after`를 저장한다.
@@ -125,9 +127,9 @@ sudo는 사용자가 터미널에서 직접 실행한다. 이 절차를 `scripts
 ## 6. 디렉터리
 
 ```
-packetlab/   protocol.py tcp_receiver.py udp_receiver.py stats.py server.py sender.py dashboard_core.py http_raw.py http_fallback.py proxy.py tcpinfo.py
+packetlab/   protocol.py tcp_receiver.py udp_receiver.py control.py stats.py server.py sender.py dashboard_core.py http_raw.py http_fallback.py proxy.py tcpinfo.py
 web/         index.html app.js
-scripts/     netem_on.sh netem_off.sh netem_check.sh
+scripts/     netem_lib.sh netem_on.sh netem_off.sh netem_check.sh netstat_retrans.sh
 tests/       pytest
 docs/        DESIGN.md ai-log.md
 ```
