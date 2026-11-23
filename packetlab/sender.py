@@ -1,9 +1,8 @@
 """송신 클라이언트: seq와 송신 타임스탬프가 담긴 패킷을 일정한 속도로 보낸다.
 
 사용 예:
-    python -m packetlab.sender --proto tcp --count 1000 --rate 100 --size 100
-
-마일스톤 2에서는 TCP만 지원하고, UDP는 마일스톤 3에서 추가한다.
+    python -m packetlab.sender                        # TCP와 UDP 동시 송신 (기본)
+    python -m packetlab.sender --proto udp --count 1000 --rate 100 --size 100
 """
 
 from __future__ import annotations
@@ -14,11 +13,29 @@ import contextlib
 import logging
 import socket
 import time
+from collections.abc import AsyncIterator
 
 from . import protocol
 
 log = logging.getLogger(__name__)
 
+
+async def _paced(count: int, rate: float) -> AsyncIterator[int]:
+    """seq 0..count-1을 초당 rate개 속도로 내보낸다 (rate <= 0이면 기다리지 않음)."""
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    interval = 1.0 / rate if rate > 0 else 0.0
+    for seq in range(count):
+        if interval:
+            # i번째 패킷의 목표 송신 시각에 맞춰 기다린다.
+            # "매번 interval만큼 sleep"하는 방식은 오차가 누적되므로 쓰지 않는다.
+            delay = start + seq * interval - loop.time()
+            if delay > 0:
+                await asyncio.sleep(delay)
+        yield seq
+
+
+# --- TCP --------------------------------------------------------------------
 
 async def connect_tcp(host: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     """TCP 연결을 연다. await가 끝나는 시점에 3-way handshake가 완료되어 있다."""
@@ -31,20 +48,11 @@ async def connect_tcp(host: str, port: int) -> tuple[asyncio.StreamReader, async
 
 
 async def send_tcp(host: str, port: int, count: int, rate: float, size: int) -> int:
-    """패킷 count개를 초당 rate개 속도로 보낸다 (rate <= 0이면 최대한 빠르게). 보낸 개수를 돌려준다."""
+    """TCP로 패킷 count개를 보내고, 보낸 개수를 돌려준다."""
     _, writer = await connect_tcp(host, port)
-    loop = asyncio.get_running_loop()
-    start = loop.time()
-    interval = 1.0 / rate if rate > 0 else 0.0
     sent = 0
     try:
-        for seq in range(count):
-            if interval:
-                # i번째 패킷의 목표 송신 시각에 맞춰 기다린다.
-                # "매번 interval만큼 sleep"하는 방식은 오차가 누적되므로 쓰지 않는다.
-                delay = start + seq * interval - loop.time()
-                if delay > 0:
-                    await asyncio.sleep(delay)
+        async for seq in _paced(count, rate):
             pkt = protocol.make_packet(protocol.PROTO_TCP, seq, size)
             # write()는 커널 송신 버퍼에 바이트를 넣을 뿐이다.
             # 실제 전송, 손실 시 재전송, 순서 보장은 모두 커널 TCP가 처리한다.
@@ -62,11 +70,70 @@ async def send_tcp(host: str, port: int, count: int, rate: float, size: int) -> 
     return sent
 
 
+# --- UDP --------------------------------------------------------------------
+
+class _UdpSender(asyncio.DatagramProtocol):
+    def __init__(self) -> None:
+        self.closed = asyncio.get_running_loop().create_future()
+        self.errors = 0
+
+    def error_received(self, exc: Exception) -> None:
+        # UDP는 서버가 없어도 sendto()가 성공한다 (연결 확인 과정이 없으니까).
+        # 다만 connect된 UDP 소켓은 상대 호스트가 돌려준 ICMP "port unreachable"을
+        # 다음 송신 때 ConnectionRefusedError로 전달받는다.
+        if self.errors == 0:
+            log.warning("UDP 송신 오류 (서버가 꺼져 있을 수 있음): %r", exc)
+        self.errors += 1
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        if not self.closed.done():
+            self.closed.set_result(None)
+
+
+async def send_udp(host: str, port: int, count: int, rate: float, size: int) -> int:
+    """UDP로 패킷 count개를 보내고, sendto()를 호출한 개수를 돌려준다.
+
+    TCP와 달리 이 값은 "보낸" 개수일 뿐이며, 상대가 받았는지는 송신자가 알 수 없다.
+    """
+    loop = asyncio.get_running_loop()
+    # remote_addr를 주면 UDP 소켓에 connect()를 호출한다.
+    # UDP의 connect는 패킷을 주고받지 않고, 커널에 "기본 목적지"만 기록해 둔다.
+    transport, proto = await loop.create_datagram_endpoint(_UdpSender, remote_addr=(host, port))
+    sent = 0
+    try:
+        async for seq in _paced(count, rate):
+            pkt = protocol.make_packet(protocol.PROTO_UDP, seq, size)
+            # 데이터그램 하나가 그대로 IP 패킷 하나로 나간다. 재전송도, 순서 보장도, 흐름 제어도 없다.
+            transport.sendto(protocol.encode(pkt))
+            sent += 1
+    finally:
+        transport.close()  # asyncio 버퍼에 남은 데이터그램을 다 내보낸 뒤 소켓을 닫는다
+        await proto.closed
+    if proto.errors:
+        log.warning("UDP 송신 오류 %d회", proto.errors)
+    return sent
+
+
+# --- CLI --------------------------------------------------------------------
+
+async def send_both(
+    host: str, tcp_port: int, udp_port: int, count: int, rate: float, size: int
+) -> tuple[int, int]:
+    """같은 조건으로 TCP와 UDP를 동시에 보낸다."""
+    return tuple(
+        await asyncio.gather(
+            send_tcp(host, tcp_port, count, rate, size),
+            send_udp(host, udp_port, count, rate, size),
+        )
+    )
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="PacketLab 송신 클라이언트")
-    ap.add_argument("--proto", choices=["tcp"], default="tcp")
+    ap.add_argument("--proto", choices=["tcp", "udp", "both"], default="both")
     ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=9001)
+    ap.add_argument("--tcp-port", type=int, default=9001)
+    ap.add_argument("--udp-port", type=int, default=9002)
     ap.add_argument("--count", type=int, default=1000)
     ap.add_argument("--rate", type=float, default=100.0, help="초당 패킷 수, 0이면 최대 속도")
     ap.add_argument("--size", type=int, default=100, help="payload 바이트 수")
@@ -76,13 +143,21 @@ def main() -> None:
     if not 0 <= args.size <= protocol.MAX_PAYLOAD:
         ap.error(f"--size는 0~{protocol.MAX_PAYLOAD} 사이여야 함")
 
+    common = (args.count, args.rate, args.size)
+    if args.proto == "tcp":
+        job = send_tcp(args.host, args.tcp_port, *common)
+    elif args.proto == "udp":
+        job = send_udp(args.host, args.udp_port, *common)
+    else:
+        job = send_both(args.host, args.tcp_port, args.udp_port, *common)
+
     t0 = time.perf_counter()
     try:
-        sent = asyncio.run(send_tcp(args.host, args.port, args.count, args.rate, args.size))
+        result = asyncio.run(job)
     except ConnectionRefusedError:
-        # 서버가 listen 중이 아니면 SYN에 RST가 돌아와서 연결이 거부된다.
-        raise SystemExit(f"연결 거부됨: {args.host}:{args.port}에서 서버가 실행 중인지 확인하세요")
-    log.info("TCP %d개 전송 완료 (%.2f초)", sent, time.perf_counter() - t0)
+        # 서버가 listen 중이 아니면 SYN에 RST가 돌아와서 TCP 연결이 거부된다.
+        raise SystemExit(f"TCP 연결 거부됨: {args.host}:{args.tcp_port}에서 서버가 실행 중인지 확인하세요")
+    log.info("%s 전송 완료: %s개 (%.2f초)", args.proto.upper(), result, time.perf_counter() - t0)
 
 
 if __name__ == "__main__":

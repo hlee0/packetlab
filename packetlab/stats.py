@@ -1,0 +1,156 @@
+"""흐름(flow)별 수신 통계: 손실, 순서 뒤바뀜, 중복, 지연, 지터, 처리량.
+
+흐름 = (전송 프로토콜, 송신자 주소)
+- TCP: 연결 하나가 흐름 하나다.
+- UDP: sender 실행 한 번이 소켓 하나(= 출발 포트 하나)를 쓰므로, 출발 주소가 같으면 같은 흐름으로 본다.
+그래서 sender를 다시 실행하면 seq가 0부터 다시 시작해도 새 흐름으로 따로 집계된다.
+
+server.py의 asyncio 스레드가 쓰고, 나중에 대시보드(http.server fallback 스레드)가 읽을 수 있으므로
+StatsHub는 락으로 보호한다.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+from collections import deque
+
+from . import protocol
+from .protocol import Packet
+
+LATENCY_WINDOW = 1000  # p95 계산에 쓰는 최근 지연 샘플 수
+RATE_WINDOW_NS = 1_000_000_000  # 처리량은 최근 1초 기준
+MAX_FLOWS = 32  # 오래된 흐름은 버려서 메모리가 계속 늘지 않게 한다
+
+PROTO_NAMES = {protocol.PROTO_TCP: "tcp", protocol.PROTO_UDP: "udp"}
+
+
+class FlowStats:
+    def __init__(self, proto: int, peer) -> None:
+        self.proto = proto
+        self.peer = peer
+        self.received = 0  # 중복을 뺀 고유 패킷 수
+        self.duplicates = 0
+        self.reordered = 0
+        self.max_seq = -1
+        self.bytes = 0
+        self.jitter_ns = 0.0
+        self.last_recv_ns: int | None = None
+        self._seen: set[int] = set()
+        self._latency_sum_ns = 0
+        self._recent_latency: deque[int] = deque(maxlen=LATENCY_WINDOW)
+        self._last_transit: int | None = None
+        self._rate_window: deque[tuple[int, int]] = deque()  # (수신 시각, 바이트 수)
+
+    def add(self, seq: int, send_ts_ns: int, recv_ts_ns: int, nbytes: int) -> None:
+        if seq in self._seen:
+            # UDP는 네트워크에서 같은 데이터그램이 복제되어 두 번 올 수 있다. TCP는 커널이 걸러 준다.
+            self.duplicates += 1
+            return
+        self._seen.add(seq)
+
+        if seq < self.max_seq:
+            # 이미 더 큰 seq를 받은 뒤에 작은 seq가 도착: 순서 뒤바뀜.
+            # UDP는 순서를 보장하지 않으므로 일어날 수 있다. 이 패킷은 앞서 "손실"로 셌던 구멍을 메운다.
+            self.reordered += 1
+        else:
+            self.max_seq = seq
+
+        self.received += 1
+        self.bytes += nbytes
+        self.last_recv_ns = recv_ts_ns
+
+        transit = recv_ts_ns - send_ts_ns  # 같은 맥의 시계를 쓰므로 단방향 지연
+        self._latency_sum_ns += transit
+        self._recent_latency.append(transit)
+
+        # RFC 3550(RTP) 지터: 연속으로 도착한 두 패킷의 지연 차이 |D|를 지수 평균(1/16)한 값
+        if self._last_transit is not None:
+            d = abs(transit - self._last_transit)
+            self.jitter_ns += (d - self.jitter_ns) / 16
+        self._last_transit = transit
+
+        self._rate_window.append((recv_ts_ns, nbytes))
+
+    @property
+    def expected(self) -> int:
+        # seq는 0부터 1씩 늘어나므로, 지금까지 본 가장 큰 seq + 1개가 왔어야 한다.
+        # 한계: 맨 끝 패킷들이 유실되면 그 존재를 알 수 없어서 손실로 세지 못한다.
+        return self.max_seq + 1
+
+    @property
+    def lost(self) -> int:
+        return self.expected - self.received
+
+    def snapshot(self, now_ns: int) -> dict:
+        while self._rate_window and self._rate_window[0][0] < now_ns - RATE_WINDOW_NS:
+            self._rate_window.popleft()
+        window_bytes = sum(n for _, n in self._rate_window)
+
+        return {
+            "proto": PROTO_NAMES[self.proto],
+            "peer": f"{self.peer[0]}:{self.peer[1]}" if self.peer else None,
+            "received": self.received,
+            "expected": self.expected,
+            "lost": self.lost,
+            "loss_rate": self.lost / self.expected if self.expected else 0.0,
+            "duplicates": self.duplicates,
+            "reordered": self.reordered,
+            "max_seq": self.max_seq,
+            "bytes": self.bytes,
+            "latency_avg_ms": _ms(self._latency_sum_ns / self.received) if self.received else None,
+            "latency_p95_ms": _ms(_percentile(self._recent_latency, 0.95)),
+            "jitter_ms": _ms(self.jitter_ns),
+            "pps": len(self._rate_window),
+            "mbps": window_bytes * 8 / 1e6,
+            "idle_s": (now_ns - self.last_recv_ns) / 1e9 if self.last_recv_ns else None,
+        }
+
+
+class StatsHub:
+    """모든 흐름의 통계를 모아 두고, 프로토콜별 '가장 최근 흐름'을 대시보드에 보여 준다."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._flows: dict[tuple, FlowStats] = {}
+        self._latest: dict[int, tuple] = {}
+
+    def record(self, transport_proto: int, pkt: Packet, recv_ts_ns: int, peer) -> None:
+        # 헤더의 proto 필드가 아니라, 실제로 받은 소켓의 종류(transport_proto)로 분류한다.
+        key = (transport_proto, peer)
+        with self._lock:
+            flow = self._flows.get(key)
+            if flow is None:
+                flow = self._flows[key] = FlowStats(transport_proto, peer)
+                self._evict_old()
+            self._latest[transport_proto] = key
+            flow.add(pkt.seq, pkt.send_ts_ns, recv_ts_ns, protocol.HEADER_SIZE + len(pkt.payload))
+
+    def snapshot(self, now_ns: int | None = None) -> dict:
+        now = time.time_ns() if now_ns is None else now_ns
+        with self._lock:
+            out = {"flows": len(self._flows)}
+            for proto, name in PROTO_NAMES.items():
+                key = self._latest.get(proto)
+                out[name] = self._flows[key].snapshot(now) if key else None
+            return out
+
+    def _evict_old(self) -> None:
+        latest = set(self._latest.values())
+        for key in list(self._flows):  # dict는 넣은 순서를 유지하므로 앞쪽이 오래된 흐름
+            if len(self._flows) <= MAX_FLOWS:
+                break
+            if key not in latest:
+                del self._flows[key]
+
+
+def _percentile(values, q: float) -> float | None:
+    if not values:
+        return None
+    s = sorted(values)
+    return s[max(0, math.ceil(q * len(s)) - 1)]  # nearest-rank 방식
+
+
+def _ms(ns: float | None) -> float | None:
+    return None if ns is None else ns / 1e6

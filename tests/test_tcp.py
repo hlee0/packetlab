@@ -82,7 +82,7 @@ def test_eof_mid_packet_raises(cut):
 
 async def _with_server(body):
     received = []
-    server = await start_tcp_server(lambda pkt, t: received.append((pkt, t)), port=0)
+    server = await start_tcp_server(lambda pkt, t, peer: received.append((pkt, t)), port=0)
     port = server.sockets[0].getsockname()[1]
     try:
         await body(port, received)

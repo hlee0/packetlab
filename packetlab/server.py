@@ -1,10 +1,9 @@
-"""PacketLab 서버 진입점.
+"""PacketLab 서버 진입점: TCP/UDP 수신 + 통계 집계.
 
 사용 예:
     python -m packetlab.server
 
-마일스톤 2에서는 TCP 수신만 하고, 1초마다 콘솔에 간단한 요약을 찍는다.
-UDP 수신은 마일스톤 3, stats.py는 마일스톤 3, 대시보드는 마일스톤 5에서 붙인다.
+지금은 1초마다 콘솔에 요약을 찍는다. 대시보드(HTTP/SSE)는 마일스톤 5에서 붙인다.
 """
 
 from __future__ import annotations
@@ -13,63 +12,56 @@ import argparse
 import asyncio
 import logging
 
-from .protocol import Packet
+from .protocol import PROTO_TCP, PROTO_UDP
+from .stats import StatsHub
 from .tcp_receiver import start_tcp_server
+from .udp_receiver import start_udp_server
 
 log = logging.getLogger(__name__)
 
 
-class ConsoleCounter:
-    """임시 집계기. 마일스톤 3에서 stats.py로 바뀐다."""
-
-    def __init__(self) -> None:
-        self.received = 0
-        self.out_of_order = 0
-        self.last_seq = -1
-        self._latency_sum_ns = 0
-        self._window = 0
-
-    def on_packet(self, pkt: Packet, recv_ts_ns: int) -> None:
-        # 새 송신자가 seq 0부터 다시 보내기 시작하면 순서 검사를 초기화한다.
-        if pkt.seq == 0:
-            self.last_seq = -1
-        if pkt.seq != self.last_seq + 1:
-            self.out_of_order += 1  # TCP에서는 0이어야 정상
-        self.last_seq = pkt.seq
-        self.received += 1
-        # 송신과 수신이 같은 맥이라 시계가 같으므로, 두 시각의 차이가 곧 단방향 지연이다.
-        self._latency_sum_ns += recv_ts_ns - pkt.send_ts_ns
-        self._window += 1
-
-    def report(self) -> None:
-        if self._window:
-            avg_ms = self._latency_sum_ns / self._window / 1e6
-            log.info(
-                "TCP 수신 누적 %d개 | 최근 1초 %d개, 평균 지연 %.3fms | 마지막 seq %d | 순서 이상 %d",
-                self.received, self._window, avg_ms, self.last_seq, self.out_of_order,
-            )
-        self._latency_sum_ns = 0
-        self._window = 0
+def format_line(s: dict) -> str:
+    def f(v, fmt):
+        return "-" if v is None else format(v, fmt)
+    return (
+        f"{s['proto'].upper()} 수신 {s['received']:>6} | 손실 {s['lost']} ({s['loss_rate']:.1%}) "
+        f"| 순서뒤바뀜 {s['reordered']} | 중복 {s['duplicates']} "
+        f"| 지연 avg {f(s['latency_avg_ms'], '.2f')} p95 {f(s['latency_p95_ms'], '.2f')}ms "
+        f"| 지터 {f(s['jitter_ms'], '.3f')}ms | {s['pps']} pps"
+    )
 
 
-async def run(host: str, tcp_port: int) -> None:
-    counter = ConsoleCounter()
-    server = await start_tcp_server(counter.on_packet, host, tcp_port)
-    log.info("TCP 수신 대기: %s:%d", host, tcp_port)
-    async with server:
-        while True:
-            await asyncio.sleep(1)
-            counter.report()
+async def run(host: str, tcp_port: int, udp_port: int) -> None:
+    hub = StatsHub()
+    tcp_server = await start_tcp_server(
+        lambda pkt, ts, peer: hub.record(PROTO_TCP, pkt, ts, peer), host, tcp_port
+    )
+    udp_transport, _ = await start_udp_server(
+        lambda pkt, ts, peer: hub.record(PROTO_UDP, pkt, ts, peer), host, udp_port
+    )
+    log.info("수신 대기: TCP %s:%d, UDP %s:%d", host, tcp_port, host, udp_port)
+    try:
+        async with tcp_server:
+            while True:
+                await asyncio.sleep(1)
+                snap = hub.snapshot()
+                for name in ("tcp", "udp"):
+                    s = snap[name]
+                    if s and s["pps"]:  # 최근 1초 동안 받은 게 있을 때만 출력
+                        log.info(format_line(s))
+    finally:
+        udp_transport.close()
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="PacketLab 서버")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--tcp-port", type=int, default=9001)
+    ap.add_argument("--udp-port", type=int, default=9002)
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     try:
-        asyncio.run(run(args.host, args.tcp_port))
+        asyncio.run(run(args.host, args.tcp_port, args.udp_port))
     except KeyboardInterrupt:
         log.info("종료")
 

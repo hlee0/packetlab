@@ -13,8 +13,8 @@ from .protocol import Packet, ProtocolError
 
 log = logging.getLogger(__name__)
 
-# 콜백 형식: (받은 패킷, 수신 완료 시각 ns)
-OnPacket = Callable[[Packet, int], None]
+# 콜백 형식: (받은 패킷, 수신 완료 시각 ns, 상대 주소)
+OnPacket = Callable[[Packet, int, tuple], None]
 
 
 async def read_packet(reader: asyncio.StreamReader) -> Packet | None:
@@ -63,7 +63,7 @@ async def handle_client(
             # 여기까지 올라온 바이트는 커널 TCP가 순서를 맞추고, 유실분은 재전송받아 채운 것이다.
             # 그래서 앱에서는 seq가 항상 0, 1, 2, ... 순서로 보인다.
             # 손실이 생기면 순서가 바뀌는 대신 "늦게" 도착하며, 이 지연이 TCP 손실의 흔적이다.
-            on_packet(pkt, time.time_ns())
+            on_packet(pkt, time.time_ns(), peer)
             count += 1
     except ProtocolError as e:
         log.warning("TCP %s: 잘못된 데이터, 연결을 닫음 (%s)", peer, e)
