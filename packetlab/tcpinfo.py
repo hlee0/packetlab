@@ -33,7 +33,9 @@ TCP_CONNECTION_INFO = getattr(socket, "TCP_CONNECTION_INFO", 0x106)
 @dataclass(frozen=True)
 class TcpInfo:
     state: int
-    rto_ms: int  # 재전송 타임아웃: ACK가 이 시간 안에 안 오면 재전송한다
+    # tcpi_rto. 이름은 재전송 타임아웃이지만, 실측(2026-11-23)에서는 모든 데이터가 ACK된 뒤
+    # 항상 0이었다. "지금 걸려 있는 재전송 타이머"로 보이며, 확인되기 전까지 화면에 쓰지 않는다.
+    rto_ms: int
     srtt_ms: int  # 평활화(smoothed)된 RTT 추정값
     rttvar_ms: int  # RTT 변동폭. RTO = SRTT + 4 * RTTVAR로 계산된다
     snd_cwnd: int  # 혼잡 윈도우(바이트): ACK 없이 한 번에 보낼 수 있는 양. 손실이 생기면 줄어든다

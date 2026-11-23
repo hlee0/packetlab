@@ -145,9 +145,9 @@ async def send_tcp(
         if reporter:
             await reporter.stop()
             log.info(
-                "TCP 재전송 %d세그먼트 / 전송 %d세그먼트 (SRTT %dms, RTO %dms)",
+                "TCP 재전송 %d세그먼트 / 전송 %d세그먼트 (SRTT %dms)",
                 reporter.last.tx_retransmit_packets, reporter.last.tx_packets,
-                reporter.last.srtt_ms, reporter.last.rto_ms,
+                reporter.last.srtt_ms,
             )
         # close()는 버퍼에 남은 데이터를 다 보낸 뒤 FIN을 보내 연결을 정상 종료한다.
         writer.close()
