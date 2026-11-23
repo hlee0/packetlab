@@ -125,7 +125,7 @@ sudo는 사용자가 터미널에서 직접 실행한다. 이 절차를 `scripts
 ## 6. 디렉터리
 
 ```
-packetlab/   protocol.py stats.py server.py sender.py dashboard_core.py http_raw.py http_fallback.py proxy.py tcpinfo.py
+packetlab/   protocol.py tcp_receiver.py stats.py server.py sender.py dashboard_core.py http_raw.py http_fallback.py proxy.py tcpinfo.py
 web/         index.html app.js
 scripts/     netem_on.sh netem_off.sh netem_check.sh
 tests/       pytest
