@@ -1,9 +1,10 @@
-"""PacketLab 서버 진입점: TCP/UDP 수신 + 통계 집계.
+"""PacketLab 서버 진입점: TCP/UDP 수신 + 통계 집계 + 웹 대시보드.
 
 사용 예:
-    python -m packetlab.server
+    python -m packetlab.server                 # 브라우저에서 http://127.0.0.1:8080
+    python -m packetlab.server --http stdlib   # 대시보드 HTTP만 http.server로 대체
 
-지금은 1초마다 콘솔에 요약을 찍는다. 대시보드(HTTP/SSE)는 마일스톤 5에서 붙인다.
+콘솔에도 1초마다 요약을 찍는다.
 """
 
 from __future__ import annotations
@@ -12,7 +13,10 @@ import argparse
 import asyncio
 import logging
 
+from . import http_fallback, http_raw
 from .control import start_control_server
+from .dashboard_core import Dashboard
+from .experiment import ExperimentRunner
 from .protocol import PROTO_TCP, PROTO_UDP
 from .stats import StatsHub
 from .tcp_receiver import start_tcp_server
@@ -36,8 +40,19 @@ def format_line(s: dict) -> str:
     return line
 
 
-async def run(host: str, tcp_port: int, udp_port: int, control_port: int) -> None:
+async def run(host: str, tcp_port: int, udp_port: int, control_port: int,
+              http: str = "raw", http_port: int = 8080) -> None:
     hub = StatsHub()
+    runner = ExperimentRunner(asyncio.get_running_loop(), host, tcp_port, udp_port, control_port)
+    dash = Dashboard(hub, runner)
+    if http == "raw":
+        raw_server = await http_raw.start(dash, host, http_port)
+        stop_http = raw_server.close
+    else:
+        httpd = http_fallback.start(dash, host, http_port)
+        def stop_http():
+            httpd.shutdown()
+            httpd.server_close()
     control_transport, _ = await start_control_server(hub.record_tcp_info, host, control_port)
     tcp_server = await start_tcp_server(
         lambda pkt, ts, peer: hub.record(PROTO_TCP, pkt, ts, peer), host, tcp_port
@@ -47,6 +62,7 @@ async def run(host: str, tcp_port: int, udp_port: int, control_port: int) -> Non
     )
     log.info("수신 대기: TCP %s:%d, UDP %s:%d, 제어 UDP %s:%d",
              host, tcp_port, host, udp_port, host, control_port)
+    log.info("대시보드 (%s): http://%s:%d", http, host, http_port)
     try:
         async with tcp_server:
             while True:
@@ -57,6 +73,7 @@ async def run(host: str, tcp_port: int, udp_port: int, control_port: int) -> Non
                     if s and s["pps"]:  # 최근 1초 동안 받은 게 있을 때만 출력
                         log.info(format_line(s))
     finally:
+        stop_http()
         udp_transport.close()
         control_transport.close()
 
@@ -67,10 +84,14 @@ def main() -> None:
     ap.add_argument("--tcp-port", type=int, default=9001)
     ap.add_argument("--udp-port", type=int, default=9002)
     ap.add_argument("--control-port", type=int, default=9003)
+    ap.add_argument("--http", choices=["raw", "stdlib"], default="raw",
+                    help="대시보드 HTTP 구현: raw=직접 구현(기본), stdlib=http.server")
+    ap.add_argument("--http-port", type=int, default=8080)
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     try:
-        asyncio.run(run(args.host, args.tcp_port, args.udp_port, args.control_port))
+        asyncio.run(run(args.host, args.tcp_port, args.udp_port, args.control_port,
+                        args.http, args.http_port))
     except KeyboardInterrupt:
         log.info("종료")
 

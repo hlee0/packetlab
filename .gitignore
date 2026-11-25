@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 .netem_state
 .DS_Store
+.claude/

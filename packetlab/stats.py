@@ -15,6 +15,7 @@ import math
 import threading
 import time
 from collections import deque
+from itertools import islice
 
 from . import protocol
 from .protocol import Packet
@@ -22,6 +23,7 @@ from .protocol import Packet
 LATENCY_WINDOW = 1000  # p95 계산에 쓰는 최근 지연 샘플 수
 RATE_WINDOW_NS = 1_000_000_000  # 처리량은 최근 1초 기준
 MAX_FLOWS = 32  # 오래된 흐름은 버려서 메모리가 계속 늘지 않게 한다
+SAMPLE_LIMIT = 20_000  # 대시보드 그래프용으로 보관하는 패킷별 (seq, 지연) 샘플 수
 
 PROTO_NAMES = {protocol.PROTO_TCP: "tcp", protocol.PROTO_UDP: "udp"}
 
@@ -42,6 +44,8 @@ class FlowStats:
         self._recent_latency: deque[int] = deque(maxlen=LATENCY_WINDOW)
         self._last_transit: int | None = None
         self._rate_window: deque[tuple[int, int]] = deque()  # (수신 시각, 바이트 수)
+        self._samples: deque[tuple[int, float]] = deque(maxlen=SAMPLE_LIMIT)  # (seq, 지연 ms)
+        self.sample_total = 0  # 지금까지 넣은 샘플 수 (deque에서 밀려난 것 포함)
 
     def add(self, seq: int, send_ts_ns: int, recv_ts_ns: int, nbytes: int) -> None:
         if seq in self._seen:
@@ -72,6 +76,17 @@ class FlowStats:
         self._last_transit = transit
 
         self._rate_window.append((recv_ts_ns, nbytes))
+        self._samples.append((seq, round(transit / 1e6, 3)))
+        self.sample_total += 1
+
+    @property
+    def flow_id(self) -> str:
+        return f"{self.peer[0]}:{self.peer[1]}" if self.peer else "?"
+
+    def samples_since(self, n: int) -> list[tuple[int, float]]:
+        """n번째 이후에 들어온 샘플들. 이미 deque에서 밀려난 것은 건너뛴다."""
+        first = self.sample_total - len(self._samples)  # deque 맨 앞 샘플의 번호
+        return list(islice(self._samples, max(n, first) - first, None))
 
     @property
     def expected(self) -> int:
@@ -90,7 +105,7 @@ class FlowStats:
 
         return {
             "proto": PROTO_NAMES[self.proto],
-            "peer": f"{self.peer[0]}:{self.peer[1]}" if self.peer else None,
+            "peer": self.flow_id if self.peer else None,
             "received": self.received,
             "expected": self.expected,
             "lost": self.lost,
@@ -147,6 +162,21 @@ class StatsHub:
                 info = self._tcp_info.get(self._latest[protocol.PROTO_TCP][1])
                 out["tcp"]["tcp_info"] = dict(info) if info else None
             return out
+
+    def samples(self, name: str, flow_id: str | None, since: int) -> tuple[str | None, int, list]:
+        """프로토콜(name)의 최근 흐름에서 since번째 이후 샘플을 돌려준다.
+
+        흐름이 바뀌었으면(flow_id가 다르면) 처음부터 돌려준다. 반환값: (흐름 id, 샘플 총수, 샘플들)
+        """
+        proto = {v: k for k, v in PROTO_NAMES.items()}[name]
+        with self._lock:
+            key = self._latest.get(proto)
+            if key is None:
+                return None, 0, []
+            flow = self._flows[key]
+            if flow.flow_id != flow_id:
+                since = 0
+            return flow.flow_id, flow.sample_total, flow.samples_since(since)
 
     def _evict_old(self) -> None:
         latest = set(self._latest.values())

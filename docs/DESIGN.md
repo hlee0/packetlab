@@ -16,6 +16,8 @@ sender.py ──TCP :9001──▶ ┌ server.py (asyncio 루프 1개) ┐ ─�
                          └──────────────────────────────┘
 ```
 
+**브라우저 중심 사용 (2026-11-25 결정):** 대시보드에 "실험 시작" 버튼을 둔다. 버튼을 누르면 server 프로세스가 같은 asyncio 루프 안에서 sender 코드(`send_both` 등)를 실행한다. 패킷은 여전히 lo0의 9001/9002 포트를 지나므로 손실/지연 주입이 그대로 적용된다. 터미널은 server 실행과 netem(sudo)에만 쓴다. `sender.py` CLI도 그대로 남긴다.
+
 | 포트 | 용도 | 손실/지연 주입 대상? |
 |---|---|---|
 | 9001/tcp | 데이터 (TCP) | O |
@@ -75,7 +77,18 @@ dashboard_core.py   # 전송 방식과 무관: 라우팅 표, 정적 파일 로�
 http_raw.py         # 기본: asyncio.start_server로 요청 줄/헤더를 직접 파싱, SSE 스트리밍
 http_fallback.py    # 대안: http.server.ThreadingHTTPServer (별도 스레드)
 server.py --http raw|stdlib
+experiment.py       # "실험 시작" 버튼: 파라미터 검증 + server 루프에서 sender 실행 (스레드 안전)
 ```
+
+| 경로 | 메서드 | 내용 |
+|---|---|---|
+| `/` , `/app.js` | GET | 정적 파일 (`web/`, 고정 목록만 제공) |
+| `/api/stats` | GET | 현재 stats 스냅샷 JSON |
+| `/api/run` | GET / POST | 실험 상태 조회 / 실험 시작 (JSON 본문, 실행 중이면 409) |
+| `/events` | GET | SSE: 0.25초마다 stats + 새 지연 샘플(seq, ms) + 실험 상태 |
+
+- `POST /api/run`은 `Content-Type: application/json`만 받는다. 다른 웹사이트가 폼으로 몰래 실험을 시작시키는 것(CSRF)을 막기 위해서다. JSON 요청은 브라우저가 먼저 CORS 확인(preflight)을 보내는데, 우리 서버는 그것을 허용하지 않는다.
+- 대시보드는 127.0.0.1에만 bind한다. 그래프는 외부 라이브러리 없이 canvas로 직접 그린다 (발표장이 오프라인이어도 동작).
 
 - stats는 `snapshot()`이 락을 잡고 dict 복사본을 돌려주게 만든다. 그러면 fallback 스레드에서 읽어도 안전하다.
 - **전환 기준:** 11/27 저녁까지 raw 구현으로 SSE 갱신이 안정적으로 동작하지 않으면 stdlib로 바꾼다. 이 예외는 대시보드에만 적용하고, TCP/UDP 데이터 경로는 계속 socket/asyncio를 쓴다.
@@ -127,7 +140,7 @@ sudo는 사용자가 터미널에서 직접 실행한다. 이 절차를 `scripts
 ## 6. 디렉터리
 
 ```
-packetlab/   protocol.py tcp_receiver.py udp_receiver.py control.py stats.py server.py sender.py dashboard_core.py http_raw.py http_fallback.py proxy.py tcpinfo.py
+packetlab/   protocol.py tcp_receiver.py udp_receiver.py control.py stats.py server.py sender.py experiment.py dashboard_core.py http_raw.py http_fallback.py proxy.py tcpinfo.py
 web/         index.html app.js
 scripts/     netem_lib.sh netem_on.sh netem_off.sh netem_check.sh netstat_retrans.sh
 tests/       pytest
@@ -144,6 +157,6 @@ docs/        DESIGN.md ai-log.md
 | 2 | 11/20–21 | TCP 수신 + sender(TCP) | 1000개 순서대로 수신, 붙은/쪼개진 패킷 프레이밍 테스트 |
 | 3 | 11/22–23 | UDP 수신 + sender(UDP) + `stats.py` | 손실·순서 뒤바뀜·지터 단위 테스트 |
 | 4 | 11/24–25 | 손실 주입 + **재전송 카운터** | netem 스크립트와 off 검증 통과, `tcpinfo.py`로 재전송 수 증가 확인, sudo netstat 교차 검증 |
-| 5 | 11/26–28 | 대시보드 (raw HTTP/SSE) | 지연 그래프, 손실률, **TCP 재전송 수** 실시간 표시. 11/27 판정 후 필요하면 stdlib로 전환 |
+| 5 | 11/26–28 | 대시보드 (raw HTTP/SSE) + 실험 시작 버튼 | 지연 그래프, 손실률, **TCP 재전송 수** 실시간 표시, 브라우저에서 실험 시작. 11/27 판정 후 필요하면 stdlib로 전환 |
 | 6 | 11/29–30 | 실험 | 손실 0/1/5/10% × 지연 0/50ms 결과 캡처 |
 | 7 | 12/01 | **README + GitHub 공개** | 실행 방법·스크린샷·실험 결과가 담긴 README. 공개 전에 개인정보·비밀값 점검. 저장소 생성과 push는 사용자 확인 후 진행 |

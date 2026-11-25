@@ -1,0 +1,161 @@
+// PacketLab 대시보드: /events(SSE)로 받은 값을 화면에 그린다. 외부 라이브러리 없음.
+
+const $ = (id) => document.getElementById(id);
+const series = { tcp: [], udp: [] };  // [seq, 지연 ms] 목록
+let lastStats = null;
+let drawPending = false;
+
+const fmt = (v, digits = 1, unit = "") => (v === null || v === undefined ? "–" : v.toFixed(digits) + unit);
+const pct = (v) => (v === null || v === undefined ? "–" : (v * 100).toFixed(1) + "%");
+
+// --- SSE 연결 ----------------------------------------------------------------
+// EventSource는 서버가 끊어도 자동으로 다시 연결한다 (서버가 보낸 retry: 2000 → 2초 뒤)
+const es = new EventSource("/events");
+es.onopen = () => { $("conn").className = "ok"; $("conn").textContent = "서버 연결됨"; };
+es.onerror = () => { $("conn").className = "bad"; $("conn").textContent = "서버 연결 끊김 (재연결 중)"; };
+es.onmessage = (ev) => {
+  const msg = JSON.parse(ev.data);
+  for (const name of ["tcp", "udp"]) {
+    const s = msg.series[name];
+    if (s.reset) series[name] = [];  // 새 흐름(새 실험)이면 그래프를 비운다
+    for (const p of s.points) series[name].push(p);
+  }
+  lastStats = msg.stats;
+  renderStats(msg.stats);
+  renderRun(msg.run);
+  if (!drawPending) { drawPending = true; requestAnimationFrame(() => { drawPending = false; drawChart(); }); }
+};
+
+// --- 숫자 카드 ---------------------------------------------------------------
+function rows(table, items) {
+  table.innerHTML = items.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+}
+
+function renderStats(st) {
+  const t = st.tcp, u = st.udp;
+  if (t) {
+    const info = t.tcp_info;
+    $("tcp-peer").textContent = t.peer;
+    $("tcp-loss").textContent = pct(t.loss_rate);
+    $("tcp-loss-sub").textContent = `수신 ${t.received} / 기대 ${t.expected}`;
+    $("tcp-retx").textContent = info ? info.tx_retransmit_packets : "–";
+    $("tcp-retx-sub").textContent = info
+      ? `전송 ${info.tx_packets}세그먼트 중 ${info.tx_packets ? (info.tx_retransmit_packets / info.tx_packets * 100).toFixed(1) : 0}%`
+      : "재전송 카운터 보고 없음";
+    rows($("tcp-table"), [
+      ["평균 지연", fmt(t.latency_avg_ms, 2, " ms")],
+      ["p95 지연", fmt(t.latency_p95_ms, 2, " ms")],
+      ["지터 (RFC 3550)", fmt(t.jitter_ms, 3, " ms")],
+      ["처리량", `${t.pps} pps · ${fmt(t.mbps, 3, " Mbps")}`],
+      ["SRTT (커널 RTT 추정)", info ? info.srtt_ms + " ms" : "–"],
+      ["혼잡 윈도우 cwnd", info ? info.snd_cwnd.toLocaleString() + " B" : "–"],
+    ]);
+  }
+  if (u) {
+    $("udp-peer").textContent = u.peer;
+    $("udp-loss").textContent = pct(u.loss_rate);
+    $("udp-loss-sub").textContent = `수신 ${u.received} / 기대 ${u.expected} (유실 ${u.lost})`;
+    $("udp-reorder").textContent = `${u.reordered} / ${u.duplicates}`;
+    rows($("udp-table"), [
+      ["평균 지연", fmt(u.latency_avg_ms, 2, " ms")],
+      ["p95 지연", fmt(u.latency_p95_ms, 2, " ms")],
+      ["지터 (RFC 3550)", fmt(u.jitter_ms, 3, " ms")],
+      ["처리량", `${u.pps} pps · ${fmt(u.mbps, 3, " Mbps")}`],
+    ]);
+  }
+  if (t && u && t.tcp_info) {
+    $("headline").textContent =
+      `UDP는 ${pct(u.loss_rate)}를 잃었고, TCP는 손실 ${pct(t.loss_rate)} 대신 ` +
+      `${t.tcp_info.tx_retransmit_packets}번 재전송했습니다 ` +
+      `(p95 지연 TCP ${fmt(t.latency_p95_ms)}ms vs UDP ${fmt(u.latency_p95_ms)}ms).`;
+  }
+}
+
+// --- 실험 시작 버튼 -----------------------------------------------------------
+function renderRun(run) {
+  if (!run) return;
+  const btn = $("run-btn");
+  btn.disabled = run.state === "running";
+  const p = run.params;
+  const desc = p ? `${p.proto.toUpperCase()} ${p.count}개, 초당 ${p.rate}개, payload ${p.size}B` : "";
+  const text = {
+    idle: "",
+    running: `실행 중: ${desc}`,
+    done: `완료: ${desc} (${run.elapsed_s}초)`,
+    error: `실패: ${run.error}`,
+  }[run.state];
+  $("run-status").textContent = text || "";
+}
+
+$("run-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const body = {
+    proto: f.get("proto"),
+    count: Number(f.get("count")),
+    rate: Number(f.get("rate")),
+    size: Number(f.get("size")),
+  };
+  $("run-btn").disabled = true;
+  try {
+    const res = await fetch("/api/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) $("run-status").textContent = "시작 실패: " + (await res.json()).error;
+  } catch (err) {
+    $("run-status").textContent = "시작 실패: " + err;
+  }
+});
+
+// --- 지연 그래프 (canvas 직접 그리기) ------------------------------------------
+function niceStep(range, ticks) {
+  const raw = range / ticks;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  for (const m of [1, 2, 5, 10]) if (raw <= m * mag) return m * mag;
+  return 10 * mag;
+}
+
+function drawChart() {
+  const canvas = $("chart");
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const css = getComputedStyle(document.documentElement);
+  const color = (v) => css.getPropertyValue(v).trim();
+  const pad = { l: 48, r: 10, t: 10, b: 28 };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+
+  let xMax = 10, yMax = 1;
+  for (const pts of Object.values(series))
+    for (const [x, y] of pts) { if (x > xMax) xMax = x; if (y > yMax) yMax = y; }
+  const yStep = niceStep(yMax, 5); yMax = Math.ceil(yMax * 1.05 / yStep) * yStep;
+  const xStep = niceStep(xMax, 8); xMax = Math.ceil(xMax / xStep) * xStep;
+  const X = (x) => pad.l + (x / xMax) * pw;
+  const Y = (y) => pad.t + ph - (y / yMax) * ph;
+
+  // 격자와 눈금
+  ctx.strokeStyle = color("--line"); ctx.fillStyle = color("--muted");
+  ctx.font = "11px -apple-system, sans-serif"; ctx.lineWidth = 1;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (let y = 0; y <= yMax + 1e-9; y += yStep) {
+    ctx.beginPath(); ctx.moveTo(pad.l, Y(y)); ctx.lineTo(w - pad.r, Y(y)); ctx.stroke();
+    ctx.fillText(+y.toFixed(3) + "", pad.l - 6, Y(y));
+  }
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (let x = 0; x <= xMax; x += xStep) ctx.fillText(x + "", X(x), h - pad.b + 6);
+
+  // 점: UDP를 먼저, TCP를 위에 그린다
+  for (const [name, cvar] of [["udp", "--udp"], ["tcp", "--tcp"]]) {
+    ctx.fillStyle = color(cvar);
+    for (const [x, y] of series[name]) ctx.fillRect(X(x) - 1.25, Y(y) - 1.25, 2.5, 2.5);
+  }
+}
+
+window.addEventListener("resize", drawChart);
+drawChart();
