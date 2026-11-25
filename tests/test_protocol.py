@@ -74,13 +74,13 @@ def test_decode_header_requires_exact_size():
 
 
 def test_decode_rejects_short_data():
-    with pytest.raises(p.ProtocolError, match="짧음"):
+    with pytest.raises(p.ProtocolError, match="shorter than header"):
         p.decode(b"\x50\x4c\x01")
 
 
 @pytest.mark.parametrize("payload", [b"", b"abcd"])  # 헤더는 3바이트라고 했는데 실제는 0 또는 4
 def test_decode_rejects_length_mismatch(payload):
-    with pytest.raises(p.ProtocolError, match="길이 불일치"):
+    with pytest.raises(p.ProtocolError, match="length mismatch"):
         p.decode(_raw_header(plen=3) + payload)
 
 

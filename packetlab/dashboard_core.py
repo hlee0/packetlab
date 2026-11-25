@@ -68,37 +68,37 @@ class Dashboard:
         path = _path(target)
         if path in STATIC:
             if method != "GET":
-                return json_response(405, {"error": "GET만 허용"})
+                return json_response(405, {"error": "only GET is allowed"})
             name, ctype = STATIC[path]
             try:
                 return Response(200, ctype, (WEB_DIR / name).read_bytes())
             except FileNotFoundError:
-                return json_response(404, {"error": f"{name} 없음"})
+                return json_response(404, {"error": f"{name} not found"})
         if path == "/api/stats":
             if method != "GET":
-                return json_response(405, {"error": "GET만 허용"})
+                return json_response(405, {"error": "only GET is allowed"})
             return json_response(200, self.hub.snapshot())
         if path == "/api/run" and self.runner is not None:
             if method == "GET":
                 return json_response(200, self.runner.status())
             if method == "POST":
                 return self._start_run(headers, body)
-            return json_response(405, {"error": "GET 또는 POST만 허용"})
-        return json_response(404, {"error": "없는 경로"})
+            return json_response(405, {"error": "only GET or POST is allowed"})
+        return json_response(404, {"error": "not found"})
 
     def _start_run(self, headers: dict, body: bytes) -> Response:
         ctype = headers.get("content-type", "").split(";")[0].strip().lower()
         if ctype != "application/json":
             # 보안: 다른 사이트의 <form>은 application/json을 보낼 수 없다 (CSRF 방지)
-            return json_response(415, {"error": "Content-Type: application/json 필요"})
+            return json_response(415, {"error": "Content-Type must be application/json"})
         if len(body) > MAX_BODY:
-            return json_response(413, {"error": "본문이 너무 큼"})
+            return json_response(413, {"error": "body too large"})
         try:
             params = experiment.parse_params(json.loads(body or b"{}"))
         except ValueError as e:
             return json_response(400, {"error": str(e)})
         if not self.runner.request_start(params):
-            return json_response(409, {"error": "이미 실험이 실행 중"})
+            return json_response(409, {"error": "an experiment is already running"})
         return json_response(202, {"ok": True, "params": params})
 
 

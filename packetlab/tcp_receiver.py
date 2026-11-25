@@ -30,7 +30,7 @@ async def read_packet(reader: asyncio.StreamReader) -> Packet | None:
         if not e.partial:
             # 패킷 경계에서 EOF가 왔다는 것은 상대가 FIN을 보내 연결을 정상 종료했다는 뜻이다.
             return None
-        raise ProtocolError(f"헤더를 {len(e.partial)}바이트 읽은 상태에서 연결이 끊김") from e
+        raise ProtocolError(f"connection closed after {len(e.partial)} header bytes") from e
 
     header = protocol.decode_header(header_bytes)
 
@@ -38,7 +38,7 @@ async def read_packet(reader: asyncio.StreamReader) -> Packet | None:
         payload = await reader.readexactly(header.payload_len)
     except asyncio.IncompleteReadError as e:
         raise ProtocolError(
-            f"payload {header.payload_len}바이트 중 {len(e.partial)}바이트만 받고 연결이 끊김"
+            f"connection closed after {len(e.partial)} of {header.payload_len} payload bytes"
         ) from e
 
     return Packet(header.proto, header.seq, header.send_ts_ns, payload)
@@ -53,7 +53,7 @@ async def handle_client(
     끝내고 연결을 accept한 상태다.
     """
     peer = writer.get_extra_info("peername")
-    log.info("TCP 연결 수립: %s", peer)
+    log.info("TCP connected: %s", peer)
     count = 0
     try:
         while True:
@@ -66,12 +66,12 @@ async def handle_client(
             on_packet(pkt, time.time_ns(), peer)
             count += 1
     except ProtocolError as e:
-        log.warning("TCP %s: 잘못된 데이터, 연결을 닫음 (%s)", peer, e)
+        log.warning("TCP %s: bad data, closing connection (%s)", peer, e)
     except ConnectionResetError:
         # 상대가 FIN 대신 RST를 보내 연결을 강제로 끊은 경우 (예: 프로세스가 갑자기 종료됨)
-        log.warning("TCP %s: 연결이 리셋됨 (RST)", peer)
+        log.warning("TCP %s: connection reset (RST)", peer)
     finally:
-        log.info("TCP 연결 종료: %s (패킷 %d개)", peer, count)
+        log.info("TCP closed: %s (%d packets)", peer, count)
         # 우리 쪽에서도 FIN을 보내 연결을 닫는다. 이미 끊긴 소켓이면 닫는 중에 나는 오류는 무시한다.
         writer.close()
         with contextlib.suppress(ConnectionError):

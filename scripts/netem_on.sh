@@ -20,23 +20,23 @@ while [[ $# -gt 0 ]]; do
         --loss)   LOSS="$2"; shift 2 ;;
         --delay)  DELAY="$2"; shift 2 ;;
         --target) TARGET="$2"; shift 2 ;;
-        *) die "알 수 없는 옵션: $1" ;;
+        *) die "unknown option: $1" ;;
     esac
 done
 [[ $LOSS =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v x="$LOSS" 'BEGIN{exit !(x <= 1)}' \
-    || die "--loss는 0~1 사이 숫자여야 합니다: $LOSS"
-[[ $DELAY =~ ^[0-9]+$ ]] || die "--delay는 0 이상의 정수(ms)여야 합니다: $DELAY"
-[[ $TARGET =~ ^(both|tcp|udp)$ ]] || die "--target은 both, tcp, udp 중 하나: $TARGET"
+    || die "--loss must be a number between 0 and 1: $LOSS"
+[[ $DELAY =~ ^[0-9]+$ ]] || die "--delay must be a non-negative integer (ms): $DELAY"
+[[ $TARGET =~ ^(both|tcp|udp)$ ]] || die "--target must be both, tcp or udp: $TARGET"
 
 # 메인 룰셋에 com.apple/* dummynet 앵커 지점이 있어야 우리 하위 앵커가 평가된다
 main_dn="$(pfctl -s dummynet 2>/dev/null || true)"
 if ! grep -q 'dummynet-anchor "com.apple/\*"' <<<"$main_dn"; then
-    echo "현재 메인 dummynet 룰셋:" >&2
-    echo "${main_dn:-(비어 있음)}" >&2
-    die "메인 룰셋에 dummynet-anchor \"com.apple/*\"가 없습니다. 재부팅하면 /etc/pf.conf가 다시 로드됩니다."
+    echo "Current main dummynet ruleset:" >&2
+    echo "${main_dn:-(empty)}" >&2
+    die "main ruleset has no dummynet-anchor \"com.apple/*\". Rebooting reloads /etc/pf.conf."
 fi
 
-trap 'echo "중간에 실패했습니다. sudo scripts/netem_off.sh 로 정리하세요." >&2' ERR
+trap 'echo "Failed midway. Clean up with: sudo scripts/netem_off.sh" >&2' ERR
 
 # 1) dummynet pipe: 이 파이프를 지나는 패킷을 DELAY ms 붙잡아 두고, LOSS 확률로 버린다.
 #    plr = packet loss rate
@@ -64,10 +64,10 @@ printf '%s' "$rules" | pfctl -q -a "$ANCHOR" -f -
 if [[ ! -f $STATE ]]; then
     out="$(pfctl -E 2>&1)"
     token="$(awk '/Token/{print $NF}' <<<"$out")"
-    [[ $token =~ ^[0-9]+$ ]] || die "pfctl -E 토큰을 읽지 못했습니다: $out"
+    [[ $token =~ ^[0-9]+$ ]] || die "could not read pfctl -E token: $out"
     echo "TOKEN=$token" > "$STATE"
 fi
 
 trap - ERR
-echo "손실/지연 켜짐: loss=$LOSS delay=${DELAY}ms target=$TARGET (anchor $ANCHOR, pipe $PIPE)"
+echo "Loss/delay ON: loss=$LOSS delay=${DELAY}ms target=$TARGET (anchor $ANCHOR, pipe $PIPE)"
 pfctl -a "$ANCHOR" -s dummynet 2>/dev/null

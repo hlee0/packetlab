@@ -89,16 +89,16 @@ def decode_header(data: bytes) -> Header:
     패킷 하나를 잘라낸다 (프레이밍).
     """
     if len(data) != HEADER_SIZE:
-        raise ProtocolError(f"헤더는 {HEADER_SIZE}바이트여야 함 (받은 길이 {len(data)})")
+        raise ProtocolError(f"header must be {HEADER_SIZE} bytes (got {len(data)})")
     magic, version, proto, seq, ts, payload_len = _HEADER.unpack(data)
     if magic != MAGIC:
-        raise ProtocolError(f"magic 불일치: 0x{magic:04X}")
+        raise ProtocolError(f"bad magic: 0x{magic:04X}")
     if version != VERSION:
-        raise ProtocolError(f"지원하지 않는 version: {version}")
+        raise ProtocolError(f"unsupported version: {version}")
     if proto not in _VALID_PROTOS:
-        raise ProtocolError(f"알 수 없는 proto: {proto}")
+        raise ProtocolError(f"unknown proto: {proto}")
     if payload_len > MAX_PAYLOAD:
-        raise ProtocolError(f"payload_len {payload_len} > 최대 {MAX_PAYLOAD}")
+        raise ProtocolError(f"payload_len {payload_len} > max {MAX_PAYLOAD}")
     return Header(proto, seq, ts, payload_len)
 
 
@@ -110,21 +110,21 @@ def decode(data: bytes) -> Packet:
     헤더에 적힌 길이와 실제 길이가 다르면 잘못된 데이터로 보고 거부한다.
     """
     if len(data) < HEADER_SIZE:
-        raise ProtocolError(f"헤더보다 짧음: {len(data)}바이트")
+        raise ProtocolError(f"shorter than header: {len(data)} bytes")
     header = decode_header(data[:HEADER_SIZE])
     expected = HEADER_SIZE + header.payload_len
     if len(data) != expected:
-        raise ProtocolError(f"길이 불일치: 헤더상 {expected}바이트, 실제 {len(data)}바이트")
+        raise ProtocolError(f"length mismatch: header says {expected} bytes, got {len(data)}")
     return Packet(header.proto, header.seq, header.send_ts_ns, data[HEADER_SIZE:])
 
 
 def _check_fields(proto: int, seq: int, ts: int, payload_len: int) -> None:
     # struct.pack도 범위를 넘으면 struct.error를 내지만, 어떤 필드가 문제인지 알 수 있게 직접 검사한다.
     if proto not in _VALID_PROTOS:
-        raise ProtocolError(f"알 수 없는 proto: {proto}")
+        raise ProtocolError(f"unknown proto: {proto}")
     if not 0 <= seq <= MAX_SEQ:
-        raise ProtocolError(f"seq 범위 초과: {seq}")
+        raise ProtocolError(f"seq out of range: {seq}")
     if not 0 <= ts < 2**64:
-        raise ProtocolError(f"send_ts_ns 범위 초과: {ts}")
+        raise ProtocolError(f"send_ts_ns out of range: {ts}")
     if payload_len > MAX_PAYLOAD:
-        raise ProtocolError(f"payload {payload_len}바이트 > 최대 {MAX_PAYLOAD}")
+        raise ProtocolError(f"payload {payload_len} bytes > max {MAX_PAYLOAD}")

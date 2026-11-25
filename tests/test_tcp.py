@@ -74,7 +74,7 @@ def test_clean_eof_returns_none():
 
 @pytest.mark.parametrize("cut", [5, p.HEADER_SIZE + 3])  # 헤더 중간 / payload 중간
 def test_eof_mid_packet_raises(cut):
-    with pytest.raises(p.ProtocolError, match="끊김"):
+    with pytest.raises(p.ProtocolError, match="connection closed"):
         _run_read(_pkt_bytes(0)[:cut], all_packets=False)
 
 

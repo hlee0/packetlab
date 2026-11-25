@@ -125,7 +125,7 @@ async def send_tcp(
             reporter = TcpInfoReporter(writer.get_extra_info("socket"), control_addr)
             await reporter.start()
         except OSError as e:  # macOS가 아니면 TCP_CONNECTION_INFO를 쓸 수 없다
-            log.warning("TCP 재전송 카운터를 읽을 수 없어 보고를 끔: %s", e)
+            log.warning("Cannot read TCP retransmit counter, reporting disabled: %s", e)
             reporter = None
     sent = 0
     try:
@@ -140,12 +140,12 @@ async def send_tcp(
             await writer.drain()
             sent += 1
         if reporter and not await _wait_until_acked(writer, ACK_WAIT_TIMEOUT_S):
-            log.warning("%.0f초 안에 모든 데이터가 ACK되지 않음", ACK_WAIT_TIMEOUT_S)
+            log.warning("Not all data was ACKed within %.0f s", ACK_WAIT_TIMEOUT_S)
     finally:
         if reporter:
             await reporter.stop()
             log.info(
-                "TCP 재전송 %d세그먼트 / 전송 %d세그먼트 (SRTT %dms)",
+                "TCP retransmitted %d of %d segments sent (SRTT %d ms)",
                 reporter.last.tx_retransmit_packets, reporter.last.tx_packets,
                 reporter.last.srtt_ms,
             )
@@ -168,7 +168,7 @@ class _UdpSender(asyncio.DatagramProtocol):
         # 다만 connect된 UDP 소켓은 상대 호스트가 돌려준 ICMP "port unreachable"을
         # 다음 송신 때 ConnectionRefusedError로 전달받는다.
         if self.errors == 0:
-            log.warning("UDP 송신 오류 (서버가 꺼져 있을 수 있음): %r", exc)
+            log.warning("UDP send error (is the server running?): %r", exc)
         self.errors += 1
 
     def connection_lost(self, exc: Exception | None) -> None:
@@ -196,7 +196,7 @@ async def send_udp(host: str, port: int, count: int, rate: float, size: int) -> 
         transport.close()  # asyncio 버퍼에 남은 데이터그램을 다 내보낸 뒤 소켓을 닫는다
         await proto.closed
     if proto.errors:
-        log.warning("UDP 송신 오류 %d회", proto.errors)
+        log.warning("UDP send errors: %d", proto.errors)
     return sent
 
 
@@ -221,20 +221,20 @@ async def send_both(
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="PacketLab 송신 클라이언트")
+    ap = argparse.ArgumentParser(description="PacketLab sender")
     ap.add_argument("--proto", choices=["tcp", "udp", "both"], default="both")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--tcp-port", type=int, default=9001)
     ap.add_argument("--udp-port", type=int, default=9002)
-    ap.add_argument("--control-port", type=int, default=9003, help="재전송 카운터 보고용, 0이면 끔")
+    ap.add_argument("--control-port", type=int, default=9003, help="where to report the TCP retransmit counter, 0 = off")
     ap.add_argument("--count", type=int, default=1000)
-    ap.add_argument("--rate", type=float, default=100.0, help="초당 패킷 수, 0이면 최대 속도")
-    ap.add_argument("--size", type=int, default=100, help="payload 바이트 수")
+    ap.add_argument("--rate", type=float, default=100.0, help="packets per second, 0 = as fast as possible")
+    ap.add_argument("--size", type=int, default=100, help="payload size in bytes")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
     if not 0 <= args.size <= protocol.MAX_PAYLOAD:
-        ap.error(f"--size는 0~{protocol.MAX_PAYLOAD} 사이여야 함")
+        ap.error(f"--size must be between 0 and {protocol.MAX_PAYLOAD}")
 
     common = (args.count, args.rate, args.size)
     ctrl = (args.host, args.control_port) if args.control_port else None
@@ -250,8 +250,8 @@ def main() -> None:
         result = asyncio.run(job)
     except ConnectionRefusedError:
         # 서버가 listen 중이 아니면 SYN에 RST가 돌아와서 TCP 연결이 거부된다.
-        raise SystemExit(f"TCP 연결 거부됨: {args.host}:{args.tcp_port}에서 서버가 실행 중인지 확인하세요")
-    log.info("%s 전송 완료: %s개 (%.2f초)", args.proto.upper(), result, time.perf_counter() - t0)
+        raise SystemExit(f"TCP connection refused: is the server running on {args.host}:{args.tcp_port}?")
+    log.info("%s done: sent %s packets (%.2f s)", args.proto.upper(), result, time.perf_counter() - t0)
 
 
 if __name__ == "__main__":

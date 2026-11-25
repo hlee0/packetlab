@@ -55,7 +55,7 @@ class TcpInfo:
 
 def parse(raw: bytes) -> TcpInfo:
     if len(raw) < SIZE:
-        raise ValueError(f"tcp_connection_info는 {SIZE}바이트여야 함 (받은 길이 {len(raw)})")
+        raise ValueError(f"tcp_connection_info must be {SIZE} bytes (got {len(raw)})")
     v = _FORMAT.unpack_from(raw)
     return TcpInfo(
         state=v[0],

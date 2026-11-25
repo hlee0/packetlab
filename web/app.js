@@ -1,4 +1,5 @@
 // PacketLab 대시보드: /events(SSE)로 받은 값을 화면에 그린다. 외부 라이브러리 없음.
+// 화면에 보이는 문구는 영어 (영어 수업).
 
 const $ = (id) => document.getElementById(id);
 const series = { tcp: [], udp: [] };  // [seq, 지연 ms] 목록
@@ -11,8 +12,8 @@ const pct = (v) => (v === null || v === undefined ? "–" : (v * 100).toFixed(1)
 // --- SSE 연결 ----------------------------------------------------------------
 // EventSource는 서버가 끊어도 자동으로 다시 연결한다 (서버가 보낸 retry: 2000 → 2초 뒤)
 const es = new EventSource("/events");
-es.onopen = () => { $("conn").className = "ok"; $("conn").textContent = "서버 연결됨"; };
-es.onerror = () => { $("conn").className = "bad"; $("conn").textContent = "서버 연결 끊김 (재연결 중)"; };
+es.onopen = () => { $("conn").className = "ok"; $("conn").textContent = "Connected"; };
+es.onerror = () => { $("conn").className = "bad"; $("conn").textContent = "Disconnected (reconnecting)"; };
 es.onmessage = (ev) => {
   const msg = JSON.parse(ev.data);
   for (const name of ["tcp", "udp"]) {
@@ -37,37 +38,41 @@ function renderStats(st) {
     const info = t.tcp_info;
     $("tcp-peer").textContent = t.peer;
     $("tcp-loss").textContent = pct(t.loss_rate);
-    $("tcp-loss-sub").textContent = `수신 ${t.received} / 기대 ${t.expected}`;
+    $("tcp-loss-sub").textContent = `received ${t.received} / expected ${t.expected}`;
     $("tcp-retx").textContent = info ? info.tx_retransmit_packets : "–";
     $("tcp-retx-sub").textContent = info
-      ? `전송 ${info.tx_packets}세그먼트 중 ${info.tx_packets ? (info.tx_retransmit_packets / info.tx_packets * 100).toFixed(1) : 0}%`
-      : "재전송 카운터 보고 없음";
+      ? `${info.tx_packets ? (info.tx_retransmit_packets / info.tx_packets * 100).toFixed(1) : 0}% of ${info.tx_packets} segments sent`
+      : "No retransmit counter reported";
     rows($("tcp-table"), [
-      ["평균 지연", fmt(t.latency_avg_ms, 2, " ms")],
-      ["p95 지연", fmt(t.latency_p95_ms, 2, " ms")],
-      ["지터 (RFC 3550)", fmt(t.jitter_ms, 3, " ms")],
-      ["처리량", `${t.pps} pps · ${fmt(t.mbps, 3, " Mbps")}`],
-      ["SRTT (커널 RTT 추정)", info ? info.srtt_ms + " ms" : "–"],
-      ["혼잡 윈도우 cwnd", info ? info.snd_cwnd.toLocaleString() + " B" : "–"],
+      ["Avg latency", fmt(t.latency_avg_ms, 2, " ms")],
+      ["p95 latency", fmt(t.latency_p95_ms, 2, " ms")],
+      ["Jitter (RFC 3550)", fmt(t.jitter_ms, 3, " ms")],
+      ["Throughput", `${t.pps} pps · ${fmt(t.mbps, 3, " Mbps")}`],
+      ["SRTT (kernel RTT estimate)", info ? info.srtt_ms + " ms" : "–"],
+      ["Congestion window (cwnd)", info ? info.snd_cwnd.toLocaleString("en-US") + " B" : "–"],
     ]);
   }
   if (u) {
     $("udp-peer").textContent = u.peer;
     $("udp-loss").textContent = pct(u.loss_rate);
-    $("udp-loss-sub").textContent = `수신 ${u.received} / 기대 ${u.expected} (유실 ${u.lost})`;
+    $("udp-loss-sub").textContent = `received ${u.received} / expected ${u.expected} (lost ${u.lost})`;
     $("udp-reorder").textContent = `${u.reordered} / ${u.duplicates}`;
     rows($("udp-table"), [
-      ["평균 지연", fmt(u.latency_avg_ms, 2, " ms")],
-      ["p95 지연", fmt(u.latency_p95_ms, 2, " ms")],
-      ["지터 (RFC 3550)", fmt(u.jitter_ms, 3, " ms")],
-      ["처리량", `${u.pps} pps · ${fmt(u.mbps, 3, " Mbps")}`],
+      ["Avg latency", fmt(u.latency_avg_ms, 2, " ms")],
+      ["p95 latency", fmt(u.latency_p95_ms, 2, " ms")],
+      ["Jitter (RFC 3550)", fmt(u.jitter_ms, 3, " ms")],
+      ["Throughput", `${u.pps} pps · ${fmt(u.mbps, 3, " Mbps")}`],
     ]);
   }
-  if (t && u && t.tcp_info) {
+  if (t && u && t.tcp_info && u.lost === 0 && t.tcp_info.tx_retransmit_packets === 0) {
     $("headline").textContent =
-      `UDP는 ${pct(u.loss_rate)}를 잃었고, TCP는 손실 ${pct(t.loss_rate)} 대신 ` +
-      `${t.tcp_info.tx_retransmit_packets}번 재전송했습니다 ` +
-      `(p95 지연 TCP ${fmt(t.latency_p95_ms)}ms vs UDP ${fmt(u.latency_p95_ms)}ms).`;
+      `No loss so far: both protocols delivered every packet ` +
+      `(p95 latency: TCP ${fmt(t.latency_p95_ms)} ms vs UDP ${fmt(u.latency_p95_ms)} ms).`;
+  } else if (t && u && t.tcp_info) {
+    $("headline").textContent =
+      `UDP lost ${pct(u.loss_rate)}. TCP lost ${pct(t.loss_rate)}, but retransmitted ` +
+      `${t.tcp_info.tx_retransmit_packets} segments to get there ` +
+      `(p95 latency: TCP ${fmt(t.latency_p95_ms)} ms vs UDP ${fmt(u.latency_p95_ms)} ms).`;
   }
 }
 
@@ -77,12 +82,12 @@ function renderRun(run) {
   const btn = $("run-btn");
   btn.disabled = run.state === "running";
   const p = run.params;
-  const desc = p ? `${p.proto.toUpperCase()} ${p.count}개, 초당 ${p.rate}개, payload ${p.size}B` : "";
+  const desc = p ? `${p.proto.toUpperCase()}, ${p.count} packets at ${p.rate}/s, payload ${p.size} B` : "";
   const text = {
     idle: "",
-    running: `실행 중: ${desc}`,
-    done: `완료: ${desc} (${run.elapsed_s}초)`,
-    error: `실패: ${run.error}`,
+    running: `Running: ${desc}`,
+    done: `Done: ${desc} (${run.elapsed_s} s)`,
+    error: `Failed: ${run.error}`,
   }[run.state];
   $("run-status").textContent = text || "";
 }
@@ -103,9 +108,9 @@ $("run-form").addEventListener("submit", async (e) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!res.ok) $("run-status").textContent = "시작 실패: " + (await res.json()).error;
+    if (!res.ok) $("run-status").textContent = "Could not start: " + (await res.json()).error;
   } catch (err) {
-    $("run-status").textContent = "시작 실패: " + err;
+    $("run-status").textContent = "Could not start: " + err;
   }
 });
 

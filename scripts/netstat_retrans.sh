@@ -7,5 +7,5 @@
 # 시스템 전체 합계라서 다른 앱의 재전송도 섞인다.
 # 이 맥에서는 sudo 없이 실행하면 0만 나온다.
 set -euo pipefail
-[[ $EUID -eq 0 ]] || echo "경고: sudo 없이 실행하면 0이 나올 수 있습니다" >&2
+[[ $EUID -eq 0 ]] || echo "warning: without sudo this may print 0" >&2
 netstat -s -p tcp | awk '/data packets? \(.*\) retransmitted/ {print $1; found=1; exit} END {exit !found}'

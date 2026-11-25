@@ -34,16 +34,16 @@ def encode_tcp_info(flow_addr: tuple, info: TcpInfo) -> bytes:
 
 def decode(data: bytes) -> tuple[tuple, dict]:
     if len(data) > MAX_MESSAGE:
-        raise ValueError("메시지가 너무 큼")
+        raise ValueError("message too large")
     msg = json.loads(data)
     if not isinstance(msg, dict) or msg.get("type") != "tcp_info":
-        raise ValueError("알 수 없는 메시지 type")
+        raise ValueError("unknown message type")
     host, port = msg["flow"]
     info = msg["info"]
     if not (isinstance(host, str) and isinstance(port, int) and isinstance(info, dict)):
-        raise ValueError("필드 형식이 잘못됨")
+        raise ValueError("malformed fields")
     if not all(isinstance(v, int) for v in info.values()):
-        raise ValueError("info 값은 모두 정수여야 함")
+        raise ValueError("all info values must be integers")
     return (host, port), info
 
 
@@ -57,7 +57,7 @@ class ControlReceiver(asyncio.DatagramProtocol):
             flow, info = decode(data)
         except (ValueError, KeyError, TypeError) as e:
             self.bad_messages += 1
-            log.debug("제어 메시지 무시 (%s): %s", addr, e)
+            log.debug("Ignoring control message from %s: %s", addr, e)
             return
         self.on_tcp_info(flow, info)
 

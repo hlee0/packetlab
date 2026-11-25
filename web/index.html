@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -17,7 +17,7 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
-         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; }
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; }
   main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
   header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   h1 { font-size: 22px; margin: 0; }
@@ -49,6 +49,7 @@
   label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
   input, select { font: inherit; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px;
                   background: var(--bg); color: var(--text); width: 110px; }
+  select { width: auto; }
   button { font: inherit; font-weight: 600; padding: 7px 18px; border: 0; border-radius: 6px;
            background: var(--tcp); color: #fff; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
@@ -61,43 +62,43 @@
 <main>
   <header>
     <h1>PacketLab</h1>
-    <span>TCP vs UDP 실시간 비교</span>
-    <span id="conn" class="bad">연결 중…</span>
+    <span>TCP vs UDP, side by side in real time</span>
+    <span id="conn" class="bad">Connecting…</span>
   </header>
-  <p id="headline">실험을 시작하면 여기에 요약이 나옵니다.</p>
+  <p id="headline">Start an experiment to see a summary here.</p>
 
   <section class="card" style="margin-bottom:12px">
     <form id="run-form">
-      <label>프로토콜
+      <label>Protocol
         <select name="proto">
-          <option value="both">TCP + UDP 동시</option>
-          <option value="tcp">TCP만</option>
-          <option value="udp">UDP만</option>
+          <option value="both">TCP + UDP together</option>
+          <option value="tcp">TCP only</option>
+          <option value="udp">UDP only</option>
         </select>
       </label>
-      <label>패킷 수 <input name="count" type="number" min="1" max="100000" value="1000"></label>
-      <label>초당 패킷 <input name="rate" type="number" min="0" max="10000" value="100"></label>
-      <label>payload(B) <input name="size" type="number" min="0" max="1182" value="100"></label>
-      <button id="run-btn" type="submit">실험 시작</button>
+      <label>Packets <input name="count" type="number" min="1" max="100000" value="1000"></label>
+      <label>Packets/sec <input name="rate" type="number" min="0" max="10000" value="100"></label>
+      <label>Payload (B) <input name="size" type="number" min="0" max="1182" value="100"></label>
+      <button id="run-btn" type="submit">Start experiment</button>
     </form>
     <div id="run-status"></div>
-    <div class="hint">손실/지연 주입은 터미널에서: <code>sudo scripts/netem_on.sh --loss 0.05 --delay 20</code> → 끄기 <code>sudo scripts/netem_off.sh</code></div>
+    <div class="hint">Inject loss/delay from a terminal: <code>sudo scripts/netem_on.sh --loss 0.05 --delay 20</code> → turn off with <code>sudo scripts/netem_off.sh</code></div>
   </section>
 
   <div class="grid">
     <section class="card tcp">
       <h2><span class="dot"></span>TCP <span class="peer" id="tcp-peer"></span></h2>
       <div class="big">
-        <div><div class="label">손실률 (수신 측)</div><div class="value" id="tcp-loss">–</div><div class="sub" id="tcp-loss-sub"></div></div>
-        <div class="highlight"><div class="label">재전송 세그먼트</div><div class="value" id="tcp-retx">–</div><div class="sub" id="tcp-retx-sub">손실을 재전송으로 숨긴 횟수</div></div>
+        <div><div class="label">Loss rate (receiver)</div><div class="value" id="tcp-loss">–</div><div class="sub" id="tcp-loss-sub"></div></div>
+        <div class="highlight"><div class="label">Retransmitted segments</div><div class="value" id="tcp-retx">–</div><div class="sub" id="tcp-retx-sub">Losses TCP hid by resending</div></div>
       </div>
       <table id="tcp-table"></table>
     </section>
     <section class="card udp">
       <h2><span class="dot"></span>UDP <span class="peer" id="udp-peer"></span></h2>
       <div class="big">
-        <div><div class="label">손실률</div><div class="value" id="udp-loss">–</div><div class="sub" id="udp-loss-sub"></div></div>
-        <div><div class="label">순서 뒤바뀜 / 중복</div><div class="value" id="udp-reorder">–</div><div class="sub">UDP는 순서·중복을 처리하지 않음</div></div>
+        <div><div class="label">Loss rate</div><div class="value" id="udp-loss">–</div><div class="sub" id="udp-loss-sub"></div></div>
+        <div><div class="label">Reordered / duplicates</div><div class="value" id="udp-reorder">–</div><div class="sub">UDP does not fix order or duplicates</div></div>
       </div>
       <table id="udp-table"></table>
     </section>
@@ -105,11 +106,11 @@
 
   <section class="card chart-card">
     <div class="chart-head">
-      <strong>패킷별 단방향 지연 (x: seq, y: ms)</strong>
+      <strong>One-way latency per packet (x: seq, y: ms)</strong>
       <span class="legend"><span><span class="dot" style="background:var(--tcp)"></span>TCP</span><span><span class="dot" style="background:var(--udp)"></span>UDP</span></span>
     </div>
     <canvas id="chart"></canvas>
-    <div class="hint">UDP 점이 빠진 seq = 유실된 패킷. TCP 점이 위로 솟는 구간 = 재전송을 기다리느라 뒤 패킷까지 늦어진 구간(Head-of-Line blocking).</div>
+    <div class="hint">A missing UDP dot = a lost packet. A rising TCP spike = packets held back while waiting for a retransmission (head-of-line blocking).</div>
   </section>
 </main>
 <script src="/app.js"></script>

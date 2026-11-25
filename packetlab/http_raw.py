@@ -40,31 +40,31 @@ async def read_request(reader: asyncio.StreamReader) -> tuple[str, str, dict, by
         return None
     parts = line.decode("latin-1").rstrip("\r\n").split(" ")
     if len(parts) != 3 or not parts[2].startswith("HTTP/1."):
-        raise BadRequest("요청 줄 형식이 잘못됨")
+        raise BadRequest("malformed request line")
     method, target, _version = parts
 
     headers: dict[str, str] = {}
     while True:
         line = await reader.readline()
         if not line.endswith(b"\n"):
-            raise BadRequest("헤더 도중에 연결이 끊김")
+            raise BadRequest("connection closed inside headers")
         if line in (b"\r\n", b"\n"):  # 빈 줄 = 헤더 끝
             break
         if len(headers) >= MAX_HEADERS:
-            raise BadRequest("헤더가 너무 많음")
+            raise BadRequest("too many headers")
         name, sep, value = line.decode("latin-1").partition(":")
         if not sep:
-            raise BadRequest("헤더 형식이 잘못됨")
+            raise BadRequest("malformed header")
         headers[name.strip().lower()] = value.strip()
 
     if "transfer-encoding" in headers:
-        raise BadRequest("chunked 본문은 지원하지 않음")
+        raise BadRequest("chunked bodies are not supported")
     try:
         length = int(headers.get("content-length", "0"))
     except ValueError:
-        raise BadRequest("Content-Length가 숫자가 아님") from None
+        raise BadRequest("Content-Length is not a number") from None
     if not 0 <= length <= MAX_BODY:
-        raise BadRequest("본문 길이가 허용 범위를 벗어남")
+        raise BadRequest("body length out of range")
     # 본문은 줄 단위가 아니므로, 헤더에서 알려준 길이만큼 정확히 읽는다
     body = await reader.readexactly(length) if length else b""
     return method, target, headers, body
@@ -108,7 +108,7 @@ async def handle_connection(reader, writer, dash: Dashboard) -> None:
             req = await asyncio.wait_for(read_request(reader), REQUEST_TIMEOUT_S)
         except (BadRequest, ValueError, asyncio.IncompleteReadError) as e:
             # readline()은 한 줄이 limit(MAX_LINE)보다 길면 ValueError를 낸다
-            writer.write(format_response(json_response(400, {"error": str(e) or "잘못된 요청"})))
+            writer.write(format_response(json_response(400, {"error": str(e) or "bad request"})))
             await writer.drain()
             return
         if req is None:
@@ -120,8 +120,8 @@ async def handle_connection(reader, writer, dash: Dashboard) -> None:
         try:
             resp = dash.handle(method, target, headers, body)
         except Exception:
-            log.exception("요청 처리 실패: %s %s", method, target)
-            resp = json_response(500, {"error": "서버 내부 오류"})
+            log.exception("Request failed: %s %s", method, target)
+            resp = json_response(500, {"error": "internal server error"})
         writer.write(format_response(resp))
         await writer.drain()
     except (ConnectionError, asyncio.TimeoutError):

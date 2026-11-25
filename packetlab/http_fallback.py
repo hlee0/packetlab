@@ -29,7 +29,7 @@ def _make_handler(dash: Dashboard):
             except ValueError:
                 length = -1
             if not 0 <= length <= MAX_BODY:
-                resp = json_response(400, {"error": "본문 길이가 허용 범위를 벗어남"})
+                resp = json_response(400, {"error": "body length out of range"})
             else:
                 resp = dash.handle(method, self.path, headers, self.rfile.read(length))
             self.send_response(resp.status)

@@ -15,13 +15,13 @@ status=0
 
 # 1) 빈 룰셋을 로드하면 앵커 안의 규칙이 모두 빈 것으로 교체된다
 if ! printf '' | pfctl -q -a "$ANCHOR" -f - 2>/dev/null; then
-    echo "경고: 앵커 $ANCHOR 비우기 실패" >&2; status=1
+    echo "warning: could not clear anchor $ANCHOR" >&2; status=1
 fi
 pfctl -q -a "$ANCHOR" -F dummynet 2>/dev/null || true   # 한 번 더 확실하게
 
 # 2) 우리 pipe만 삭제한다. 이미 없으면 그냥 넘어간다
 if dnctl list 2>/dev/null | grep -qE "^0*${PIPE}:"; then
-    dnctl -q pipe delete "$PIPE" || { echo "경고: pipe $PIPE 삭제 실패" >&2; status=1; }
+    dnctl -q pipe delete "$PIPE" || { echo "warning: could not delete pipe $PIPE" >&2; status=1; }
 fi
 
 # 3) pf 참조 반납
@@ -31,13 +31,13 @@ if [[ -f $STATE ]]; then
     if pfctl -X "${TOKEN:-}" >/dev/null 2>&1; then
         rm -f "$STATE"
     else
-        echo "경고: pfctl -X ${TOKEN:-?} 실패 (이미 반납됐을 수 있음). 상태 파일을 지웁니다." >&2
+        echo "warning: pfctl -X ${TOKEN:-?} failed (token may already be released). Removing state file." >&2
         rm -f "$STATE"
         status=1
     fi
 fi
 
 if [[ $status -eq 0 ]]; then
-    echo "손실/지연 꺼짐"
+    echo "Loss/delay OFF"
 fi
 exit $status

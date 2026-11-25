@@ -34,7 +34,7 @@ class UdpReceiver(asyncio.DatagramProtocol):
         try:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RCVBUF_BYTES)
         except OSError as e:
-            log.warning("SO_RCVBUF 설정 실패, 기본값 사용: %s", e)
+            log.warning("Could not set SO_RCVBUF, using default: %s", e)
 
     def datagram_received(self, data: bytes, addr: tuple) -> None:
         recv_ts = time.time_ns()
@@ -45,12 +45,12 @@ class UdpReceiver(asyncio.DatagramProtocol):
             pkt = protocol.decode(data)
         except ProtocolError as e:
             self.bad_datagrams += 1
-            log.debug("UDP %s: 잘못된 데이터그램 무시 (%s)", addr, e)
+            log.debug("UDP %s: ignoring bad datagram (%s)", addr, e)
             return
         self.on_packet(pkt, recv_ts, addr)
 
     def error_received(self, exc: Exception) -> None:
-        log.warning("UDP 수신 소켓 오류: %s", exc)
+        log.warning("UDP receive socket error: %s", exc)
 
 
 async def start_udp_server(

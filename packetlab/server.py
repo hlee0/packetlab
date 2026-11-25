@@ -29,14 +29,14 @@ def format_line(s: dict) -> str:
     def f(v, fmt):
         return "-" if v is None else format(v, fmt)
     line = (
-        f"{s['proto'].upper()} 수신 {s['received']:>6} | 손실 {s['lost']} ({s['loss_rate']:.1%}) "
-        f"| 순서뒤바뀜 {s['reordered']} | 중복 {s['duplicates']} "
-        f"| 지연 avg {f(s['latency_avg_ms'], '.2f')} p95 {f(s['latency_p95_ms'], '.2f')}ms "
-        f"| 지터 {f(s['jitter_ms'], '.3f')}ms | {s['pps']} pps"
+        f"{s['proto'].upper()} recv {s['received']:>6} | lost {s['lost']} ({s['loss_rate']:.1%}) "
+        f"| reordered {s['reordered']} | dup {s['duplicates']} "
+        f"| latency avg {f(s['latency_avg_ms'], '.2f')} p95 {f(s['latency_p95_ms'], '.2f')}ms "
+        f"| jitter {f(s['jitter_ms'], '.3f')}ms | {s['pps']} pps"
     )
     info = s.get("tcp_info")
     if info:
-        line += f" | 재전송 {info['tx_retransmit_packets']} | cwnd {info['snd_cwnd']}B"
+        line += f" | retransmits {info['tx_retransmit_packets']} | cwnd {info['snd_cwnd']}B"
     return line
 
 
@@ -60,9 +60,9 @@ async def run(host: str, tcp_port: int, udp_port: int, control_port: int,
     udp_transport, _ = await start_udp_server(
         lambda pkt, ts, peer: hub.record(PROTO_UDP, pkt, ts, peer), host, udp_port
     )
-    log.info("수신 대기: TCP %s:%d, UDP %s:%d, 제어 UDP %s:%d",
+    log.info("Listening: TCP %s:%d, UDP %s:%d, control UDP %s:%d",
              host, tcp_port, host, udp_port, host, control_port)
-    log.info("대시보드 (%s): http://%s:%d", http, host, http_port)
+    log.info("Dashboard (%s HTTP): http://%s:%d", http, host, http_port)
     try:
         async with tcp_server:
             while True:
@@ -79,13 +79,13 @@ async def run(host: str, tcp_port: int, udp_port: int, control_port: int,
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="PacketLab 서버")
+    ap = argparse.ArgumentParser(description="PacketLab server")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--tcp-port", type=int, default=9001)
     ap.add_argument("--udp-port", type=int, default=9002)
     ap.add_argument("--control-port", type=int, default=9003)
     ap.add_argument("--http", choices=["raw", "stdlib"], default="raw",
-                    help="대시보드 HTTP 구현: raw=직접 구현(기본), stdlib=http.server")
+                    help="dashboard HTTP implementation: raw = hand-written (default), stdlib = http.server")
     ap.add_argument("--http-port", type=int, default=8080)
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -93,7 +93,7 @@ def main() -> None:
         asyncio.run(run(args.host, args.tcp_port, args.udp_port, args.control_port,
                         args.http, args.http_port))
     except KeyboardInterrupt:
-        log.info("종료")
+        log.info("Stopped")
 
 
 if __name__ == "__main__":

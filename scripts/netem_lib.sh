@@ -14,10 +14,10 @@ TCP_PORT="${TCP_PORT:-9001}"
 UDP_PORT="${UDP_PORT:-9002}"
 # 제어 채널(9003)과 대시보드(8080)는 손실 주입 대상에서 뺀다
 
-die() { echo "오류: $*" >&2; exit 1; }
+die() { echo "error: $*" >&2; exit 1; }
 
 require_root() {
-    [[ $EUID -eq 0 ]] || die "root 권한이 필요합니다. sudo $0 $* 로 실행하세요"
+    [[ $EUID -eq 0 ]] || die "root required. Run: sudo $0 $*"
 }
 
 # 비교용 pf/dummynet 상태 스냅샷.

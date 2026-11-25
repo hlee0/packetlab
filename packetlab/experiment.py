@@ -32,24 +32,24 @@ LIMITS = {
 def parse_params(data) -> dict:
     """브라우저가 보낸 JSON을 검증해서 실험 파라미터로 바꾼다. 잘못되면 ValueError."""
     if not isinstance(data, dict):
-        raise ValueError("JSON 객체여야 함")
+        raise ValueError("body must be a JSON object")
     unknown = set(data) - set(DEFAULTS)
     if unknown:
-        raise ValueError(f"알 수 없는 항목: {', '.join(sorted(unknown))}")
+        raise ValueError(f"unknown field(s): {', '.join(sorted(unknown))}")
     proto = data.get("proto", DEFAULTS["proto"])
     if proto not in PROTOS:
-        raise ValueError(f"proto는 {'/'.join(PROTOS)} 중 하나여야 함")
+        raise ValueError(f"proto must be one of {'/'.join(PROTOS)}")
     out = {"proto": proto}
     for key, (lo, hi, integer) in LIMITS.items():
         v = data.get(key, DEFAULTS[key])
         if isinstance(v, bool) or not isinstance(v, (int, float)):
-            raise ValueError(f"{key}는 숫자여야 함")
+            raise ValueError(f"{key} must be a number")
         if integer:
             if v != int(v):
-                raise ValueError(f"{key}는 정수여야 함")
+                raise ValueError(f"{key} must be an integer")
             v = int(v)
         if not lo <= v <= hi:
-            raise ValueError(f"{key}는 {lo}~{hi} 사이여야 함")
+            raise ValueError(f"{key} must be between {lo} and {hi}")
         out[key] = v
     return out
 
@@ -103,7 +103,7 @@ class ExperimentRunner:
         except OSError as e:  # 연결 거부 등
             error = f"{type(e).__name__}: {e}"
         except Exception as e:  # 버튼 실험이 server 전체를 죽이지 않게 한다
-            log.exception("실험 실패")
+            log.exception("experiment failed")
             error = f"{type(e).__name__}: {e}"
         with self._lock:
             self._state = {
@@ -113,4 +113,4 @@ class ExperimentRunner:
                 "result": result,
                 "error": error,
             }
-        log.info("버튼 실험 종료: %s", self._state)
+        log.info("Experiment finished: %s", self._state)
