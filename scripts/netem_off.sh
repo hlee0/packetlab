@@ -1,30 +1,30 @@
 #!/bin/bash
-# netem_on.sh가 바꾼 것을 모두 되돌린다. 여러 번 실행해도 안전하다 (멱등).
+# Undoes everything netem_on.sh changed. Safe to run many times (idempotent).
 #
 #   sudo scripts/netem_off.sh
 #
-# 되돌리는 것:
-#   1) 우리 앵커(com.apple/packetlab)의 규칙  → 비움 (메인 룰셋은 처음부터 건드리지 않았음)
-#   2) dummynet pipe 9000                    → 삭제 (다른 pipe는 건드리지 않음)
-#   3) pf 활성화 참조                         → 우리 토큰만 반납
-set -uo pipefail   # 일부 단계가 실패해도 나머지 정리는 계속해야 하므로 -e는 쓰지 않는다
+# What it undoes:
+#   1) rules in our anchor (com.apple/packetlab) -> emptied (the main ruleset was never touched)
+#   2) dummynet pipe 9000                       -> deleted (other pipes are left alone)
+#   3) pf enable reference                      -> only our token is released
+set -uo pipefail   # no -e: if one step fails, the remaining cleanup must still run
 source "$(dirname "$0")/netem_lib.sh"
 require_root "$@"
 
 status=0
 
-# 1) 빈 룰셋을 로드하면 앵커 안의 규칙이 모두 빈 것으로 교체된다
+# 1) Loading an empty ruleset replaces all rules in the anchor with nothing
 if ! printf '' | pfctl -q -a "$ANCHOR" -f - 2>/dev/null; then
     echo "warning: could not clear anchor $ANCHOR" >&2; status=1
 fi
-pfctl -q -a "$ANCHOR" -F dummynet 2>/dev/null || true   # 한 번 더 확실하게
+pfctl -q -a "$ANCHOR" -F dummynet 2>/dev/null || true   # once more, to be sure
 
-# 2) 우리 pipe만 삭제한다. 이미 없으면 그냥 넘어간다
+# 2) Delete only our pipe. If it is already gone, move on
 if dnctl list 2>/dev/null | grep -qE "^0*${PIPE}:"; then
     dnctl -q pipe delete "$PIPE" || { echo "warning: could not delete pipe $PIPE" >&2; status=1; }
 fi
 
-# 3) pf 참조 반납
+# 3) Release our pf reference
 if [[ -f $STATE ]]; then
     # shellcheck source=/dev/null
     source "$STATE"

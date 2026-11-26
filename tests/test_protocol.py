@@ -28,7 +28,7 @@ def test_exact_byte_layout_is_big_endian():
         b"\x50\x4c"                          # magic "PL"
         b"\x01"                              # version
         b"\x01"                              # proto = UDP
-        b"\x00\x00\x00\x01"                  # seq = 1 (큰 자리 먼저)
+        b"\x00\x00\x00\x01"                  # seq = 1 (most significant byte first)
         b"\x01\x02\x03\x04\x05\x06\x07\x08"  # send_ts_ns
         b"\x00\x01"                          # payload_len = 1
         b"Z"
@@ -78,7 +78,7 @@ def test_decode_rejects_short_data():
         p.decode(b"\x50\x4c\x01")
 
 
-@pytest.mark.parametrize("payload", [b"", b"abcd"])  # 헤더는 3바이트라고 했는데 실제는 0 또는 4
+@pytest.mark.parametrize("payload", [b"", b"abcd"])  # header says 3 bytes, but there are 0 or 4
 def test_decode_rejects_length_mismatch(payload):
     with pytest.raises(p.ProtocolError, match="length mismatch"):
         p.decode(_raw_header(plen=3) + payload)

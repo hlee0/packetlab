@@ -1,18 +1,18 @@
-# netem_*.sh 공용 설정과 함수. 직접 실행하지 말고 source해서 쓴다.
+# Shared settings and functions for netem_*.sh. Do not run directly; source it.
 #
-# 설계 원칙: 메인 pf 룰셋은 절대 건드리지 않는다.
-#   macOS 기본 /etc/pf.conf에는 'dummynet-anchor "com.apple/*"'가 들어 있다.
-#   '*'는 com.apple 아래의 모든 하위 anchor를 평가하라는 뜻이다.
-#   그래서 우리 규칙은 하위 anchor인 com.apple/packetlab에만 넣고,
-#   끌 때는 그 anchor만 비운다.
-#   /etc/pf.conf 주석에도 "메인 룰셋을 flush하지 말 것"이라고 적혀 있다.
+# Design rule: never touch the main pf ruleset.
+#   The default macOS /etc/pf.conf contains 'dummynet-anchor "com.apple/*"'.
+#   The '*' means every sub-anchor under com.apple is evaluated.
+#   So our rules go only into the sub-anchor com.apple/packetlab,
+#   and turning off only empties that anchor.
+#   The comments in /etc/pf.conf also say not to flush the main ruleset.
 
 ANCHOR="com.apple/packetlab"
-PIPE=9000                              # dummynet pipe 번호 (다른 도구와 겹치지 않게 큰 수)
-STATE="/var/run/packetlab-netem.state" # pfctl -E가 준 토큰을 저장하는 파일
+PIPE=9000                              # dummynet pipe number (large, to avoid clashing with other tools)
+STATE="/var/run/packetlab-netem.state" # file holding the token returned by pfctl -E
 TCP_PORT="${TCP_PORT:-9001}"
 UDP_PORT="${UDP_PORT:-9002}"
-# 제어 채널(9003)과 대시보드(8080)는 손실 주입 대상에서 뺀다
+# The control channel (9003) and dashboard (8080) are excluded from loss injection
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -20,8 +20,8 @@ require_root() {
     [[ $EUID -eq 0 ]] || die "root required. Run: sudo $0 $*"
 }
 
-# 비교용 pf/dummynet 상태 스냅샷.
-# 카운터나 가동 시간처럼 저절로 바뀌는 값은 빼고 "설정"만 출력한다.
+# Snapshot of pf/dummynet state for comparison.
+# Prints only the configuration, leaving out values that change by themselves (counters, uptime).
 snapshot() {
     echo "## pf status"
     pfctl -s info 2>/dev/null | awk '/^Status:/{print $2}'

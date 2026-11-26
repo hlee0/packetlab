@@ -1,17 +1,17 @@
-"""대시보드 HTTP 서버 (기본): asyncio 소켓 위에서 HTTP/1.1을 직접 파싱한다.
+"""Dashboard HTTP server (default): parses HTTP/1.1 by hand on top of asyncio sockets.
 
-HTTP는 TCP 위에서 동작하는 텍스트 프로토콜이다. 브라우저가 TCP 연결을 열고 다음과 같은 바이트를 보낸다.
+HTTP is a text protocol that runs on top of TCP. The browser opens a TCP connection and sends bytes like:
 
-    GET /api/stats HTTP/1.1\\r\\n        ← 요청 줄: 메서드, 경로, 버전
-    Host: 127.0.0.1:8080\\r\\n           ← 헤더들 (이름: 값)
-    \\r\\n                               ← 빈 줄 = 헤더 끝
-    (Content-Length 바이트만큼 본문)
+    GET /api/stats HTTP/1.1\\r\\n        <- request line: method, path, version
+    Host: 127.0.0.1:8080\\r\\n           <- headers (name: value)
+    \\r\\n                               <- blank line = end of headers
+    (body of Content-Length bytes)
 
-TCP는 메시지 경계가 없는 바이트 스트림이라, 데이터 패킷 때와 마찬가지로
-"어디까지가 요청 하나인가"를 직접 정해야 한다: 헤더는 빈 줄까지, 본문은 Content-Length만큼.
+TCP is a byte stream with no message boundaries, so just like with our data packets we must
+decide ourselves where one request ends: headers up to the blank line, body by Content-Length.
 
-간단하게 만들기 위해 요청 하나를 처리하면 연결을 닫는다 (Connection: close).
-SSE(/events)는 예외로, 연결을 열어 둔 채 응답 본문을 계속 이어서 보낸다.
+To keep it simple, the connection is closed after one request (Connection: close).
+SSE (/events) is the exception: the connection stays open and the response body keeps going.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from .dashboard_core import MAX_BODY, SSE_INTERVAL_S, Dashboard, Response, json_
 
 log = logging.getLogger(__name__)
 
-MAX_LINE = 8192  # 요청 줄/헤더 한 줄 최대 길이
+MAX_LINE = 8192  # max length of the request line / one header line
 MAX_HEADERS = 100
 REQUEST_TIMEOUT_S = 10
 
@@ -34,7 +34,7 @@ class BadRequest(ValueError):
 
 
 async def read_request(reader: asyncio.StreamReader) -> tuple[str, str, dict, bytes] | None:
-    """요청 하나를 읽는다. 아무것도 보내지 않고 연결을 닫으면 None."""
+    """Read one request. Returns None if the client closes without sending anything."""
     line = await reader.readline()
     if not line:
         return None
@@ -48,7 +48,7 @@ async def read_request(reader: asyncio.StreamReader) -> tuple[str, str, dict, by
         line = await reader.readline()
         if not line.endswith(b"\n"):
             raise BadRequest("connection closed inside headers")
-        if line in (b"\r\n", b"\n"):  # 빈 줄 = 헤더 끝
+        if line in (b"\r\n", b"\n"):  # blank line = end of headers
             break
         if len(headers) >= MAX_HEADERS:
             raise BadRequest("too many headers")
@@ -65,7 +65,7 @@ async def read_request(reader: asyncio.StreamReader) -> tuple[str, str, dict, by
         raise BadRequest("Content-Length is not a number") from None
     if not 0 <= length <= MAX_BODY:
         raise BadRequest("body length out of range")
-    # 본문은 줄 단위가 아니므로, 헤더에서 알려준 길이만큼 정확히 읽는다
+    # the body is not line-based, so read exactly the length the header announced
     body = await reader.readexactly(length) if length else b""
     return method, target, headers, body
 
@@ -74,7 +74,7 @@ def format_response(resp: Response) -> bytes:
     head = (
         f"HTTP/1.1 {resp.status} {resp.reason}\r\n"
         f"Content-Type: {resp.content_type}\r\n"
-        f"Content-Length: {len(resp.body)}\r\n"  # 브라우저가 본문의 끝을 아는 방법
+        f"Content-Length: {len(resp.body)}\r\n"  # how the browser knows where the body ends
         "Cache-Control: no-store\r\n"
         "Connection: close\r\n"
         "\r\n"
@@ -87,7 +87,7 @@ SSE_HEADER = (
     b"Content-Type: text/event-stream; charset=utf-8\r\n"
     b"Cache-Control: no-cache\r\n"
     b"Connection: close\r\n"
-    # Content-Length가 없다: 본문이 끝없이 이어지고, 연결이 닫혀야 끝난다
+    # no Content-Length: the body goes on and only ends when the connection closes
     b"\r\n"
 )
 
@@ -97,7 +97,7 @@ async def stream_sse(writer: asyncio.StreamWriter, dash: Dashboard) -> None:
     writer.write(SSE_HEADER + stream.first_message())
     while True:
         writer.write(stream.next_message())
-        # 브라우저 탭을 닫으면 상대 TCP가 FIN/RST를 보내고, 그 뒤 drain()에서 ConnectionError가 난다
+        # when the browser tab closes, its TCP sends FIN/RST and drain() then raises ConnectionError
         await writer.drain()
         await asyncio.sleep(SSE_INTERVAL_S)
 
@@ -107,7 +107,7 @@ async def handle_connection(reader, writer, dash: Dashboard) -> None:
         try:
             req = await asyncio.wait_for(read_request(reader), REQUEST_TIMEOUT_S)
         except (BadRequest, ValueError, asyncio.IncompleteReadError) as e:
-            # readline()은 한 줄이 limit(MAX_LINE)보다 길면 ValueError를 낸다
+            # readline() raises ValueError if a line is longer than limit (MAX_LINE)
             writer.write(format_response(json_response(400, {"error": str(e) or "bad request"})))
             await writer.drain()
             return
@@ -125,7 +125,7 @@ async def handle_connection(reader, writer, dash: Dashboard) -> None:
         writer.write(format_response(resp))
         await writer.drain()
     except (ConnectionError, asyncio.TimeoutError):
-        pass  # 클라이언트가 먼저 끊었거나 요청을 끝까지 보내지 않음
+        pass  # the client hung up first or never finished sending the request
     finally:
         writer.close()
         with contextlib.suppress(ConnectionError):

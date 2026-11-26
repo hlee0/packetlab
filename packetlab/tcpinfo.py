@@ -1,12 +1,13 @@
-"""TCP 소켓 하나의 커널 내부 상태를 읽는다 (macOS 전용).
+"""Read the kernel's internal state for one TCP socket (macOS only).
 
-getsockopt(IPPROTO_TCP, TCP_CONNECTION_INFO)를 호출하면, 커널이 이 연결에 대해 기록해 둔
-재전송 횟수, RTT 추정값, 혼잡 윈도우 등을 struct tcp_connection_info(112바이트)로 돌려준다.
+Calling getsockopt(IPPROTO_TCP, TCP_CONNECTION_INFO) makes the kernel return what it has
+recorded for this connection (retransmission count, RTT estimate, congestion window, ...)
+as a struct tcp_connection_info (112 bytes).
 
-sudo 없이 내 소켓의 값만 정확히 읽을 수 있다는 점이 netstat보다 낫다.
-netstat은 시스템 전체 합계이고, 이 맥에서는 sudo 없이 실행하면 0만 나온다.
+This beats netstat because it needs no sudo and gives exact values for our socket only.
+netstat reports system-wide totals, and on this Mac it prints only zeros without sudo.
 
-구조체 정의는 macOS SDK의 <netinet/tcp.h>를 따른다.
+The struct layout follows <netinet/tcp.h> in the macOS SDK.
 """
 
 from __future__ import annotations
@@ -15,39 +16,40 @@ import socket
 import struct
 from dataclasses import asdict, dataclass
 
-# 커널 구조체이므로 네트워크 순서("!")가 아니라 이 CPU의 바이트 순서("=")로 읽는다.
+# This is a kernel struct, so read it in this CPU's byte order ("="), not network order ("!").
 #   4B : state, snd_wscale, rcv_wscale, pad
 #   13I: options, flags, rto, maxseg, snd_ssthresh, snd_cwnd, snd_wnd, snd_sbbytes,
-#        rcv_wnd, rttcur, srtt, rttvar, (TFO 비트필드)
+#        rcv_wnd, rttcur, srtt, rttvar, (TFO bit field)
 #   7Q : txpackets, txbytes, txretransmitbytes, rxpackets, rxbytes,
 #        rxoutoforderbytes, txretransmitpackets
 _FORMAT = struct.Struct("=4B13I7Q")
 SIZE = _FORMAT.size  # 112
 
-TCPS_ESTABLISHED = 4  # <netinet/tcp_fsm.h>의 상태 번호
+TCPS_ESTABLISHED = 4  # state number from <netinet/tcp_fsm.h>
 
-# Python 3.13의 macOS 빌드에는 상수가 있지만, 없으면 헤더에 정의된 값(0x106)을 쓴다
+# Python 3.13's macOS build has this constant; otherwise use the value from the header (0x106)
 TCP_CONNECTION_INFO = getattr(socket, "TCP_CONNECTION_INFO", 0x106)
 
 
 @dataclass(frozen=True)
 class TcpInfo:
     state: int
-    # tcpi_rto. 이름은 재전송 타임아웃이지만, 실측(2026-11-23)에서는 모든 데이터가 ACK된 뒤
-    # 항상 0이었다. "지금 걸려 있는 재전송 타이머"로 보이며, 확인되기 전까지 화면에 쓰지 않는다.
+    # tcpi_rto. The name says retransmission timeout, but in our measurements (2026-11-23) it was
+    # always 0 once all data was ACKed. It looks like "the retransmit timer currently armed",
+    # so it is not shown on screen until we confirm what it means.
     rto_ms: int
-    srtt_ms: int  # 평활화(smoothed)된 RTT 추정값
-    rttvar_ms: int  # RTT 변동폭. RTO = SRTT + 4 * RTTVAR로 계산된다
-    snd_cwnd: int  # 혼잡 윈도우(바이트): ACK 없이 한 번에 보낼 수 있는 양. 손실이 생기면 줄어든다
-    snd_ssthresh: int  # slow start 임계값
-    snd_sbbytes: int  # 송신 버퍼에 남은 바이트 = 보냈지만 아직 ACK를 못 받은 데이터 + 아직 안 보낸 데이터
+    srtt_ms: int  # smoothed RTT estimate
+    rttvar_ms: int  # RTT variation. RTO = SRTT + 4 * RTTVAR
+    snd_cwnd: int  # congestion window (bytes): how much may be in flight without an ACK. Shrinks on loss
+    snd_ssthresh: int  # slow start threshold
+    snd_sbbytes: int  # bytes left in the send buffer = sent but not yet ACKed + not yet sent
     tx_packets: int
     tx_bytes: int
     tx_retransmit_bytes: int
-    tx_retransmit_packets: int  # ★ 재전송한 세그먼트 수
+    tx_retransmit_packets: int  # ★ number of retransmitted segments
     rx_packets: int
     rx_bytes: int
-    rx_out_of_order_bytes: int  # 순서가 어긋나 도착해서 커널이 재조립 대기열에 넣은 바이트
+    rx_out_of_order_bytes: int  # bytes that arrived out of order and were queued for reassembly
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -76,6 +78,6 @@ def parse(raw: bytes) -> TcpInfo:
 
 
 def read(sock) -> TcpInfo:
-    """연결된 TCP 소켓(socket.socket 또는 asyncio의 TransportSocket)의 현재 상태를 읽는다."""
+    """Read the current state of a connected TCP socket (socket.socket or asyncio's TransportSocket)."""
     raw = sock.getsockopt(socket.IPPROTO_TCP, TCP_CONNECTION_INFO, SIZE)
     return parse(raw)

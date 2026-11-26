@@ -1,221 +1,236 @@
-# AI 활용 기록
+# AI Usage Log
 
-단계마다 **내가 준 요청 / AI가 한 일 / 내가 배운 점**을 짧게 남긴다.
-"배운 점"은 AI가 초안을 쓰고, 내가 읽은 뒤 내 말로 고친다.
-
----
-
-## 0단계 — 프로젝트 규칙과 설계 (2026-11-18)
-
-**요청**
-- CLAUDE.md에 프로젝트 규칙 작성
-- 구조, 포트, 패킷 포맷, 맥에서 손실 주입하는 방법, 2주 마일스톤 설계
-
-**한 일**
-- CLAUDE.md 작성 후 커밋
-- docs/DESIGN.md 작성
-- 내가 준 피드백 반영
-  - TCP 재전송 카운터를 필수 기능으로 지정
-  - http.server로 바꿀 수 있는 구조
-  - netem_off 검증 절차
-  - README와 GitHub 공개 단계 추가
-- 확인한 사실
-  - 이 맥에서는 sudo 없이 `netstat -s -p tcp`를 실행하면 카운터가 전부 0으로 나옴
-  - 그래서 소켓별 `TCP_CONNECTION_INFO`를 주 출처로 바꿈 (동작 확인함)
-
-**배운 점 (초안)**
-- TCP는 바이트 스트림이라 메시지 경계가 없음 → 길이 필드로 직접 잘라 읽어야 함 (프레이밍)
-- UDP는 데이터그램 하나가 곧 메시지 하나지만, 유실·순서 뒤바뀜을 앱이 직접 감지해야 함 (seq 번호)
-- 손실을 커널(dummynet)에서 넣어야 TCP 재전송이 실제로 일어남
-  - 프록시에서 넣으면 TCP 연결이 끊기는 구조라 재전송이 아니라 스트림 깨짐이 됨
+For each step, a short record of **my request / what the AI did / what I learned**.
+"What I learned" is drafted by the AI; I read it and rewrite it in my own words.
 
 ---
 
-## 1단계 — 마일스톤 1: 패킷 포맷 (2026-11-18)
+## Step 0 — Project rules and design (2026-11-18)
 
-**요청**
-- protocol.py와 테스트 작성
-- 끝나면 struct 형식이 어떻게 동작하는지 설명
+**Request**
+- Write the project rules in CLAUDE.md
+- Design the structure, ports, packet format, how to inject loss on a Mac, and a two-week milestone plan
 
-**한 일**
-- `packetlab/protocol.py` 작성
+**What the AI did**
+- Wrote CLAUDE.md and committed it
+- Wrote docs/DESIGN.md
+- Applied my feedback
+  - Made the TCP retransmit counter a required feature
+  - A structure that can switch to http.server
+  - A verification procedure for netem_off
+  - Added a README and GitHub publication step
+- Facts confirmed
+  - On this Mac, `netstat -s -p tcp` without sudo prints 0 for every counter
+  - So the per-socket `TCP_CONNECTION_INFO` became the primary source (confirmed working)
+
+**What I learned (draft)**
+- TCP is a byte stream with no message boundaries → we must cut messages ourselves with a length field (framing)
+- With UDP one datagram is one message, but the app must detect loss and reordering itself (seq numbers)
+- Loss must be injected in the kernel (dummynet) for TCP retransmission to actually happen
+  - Injecting it in a proxy terminates the TCP connection there, so the stream breaks instead of retransmitting
+
+---
+
+## Step 1 — Milestone 1: packet format (2026-11-18)
+
+**Request**
+- Write protocol.py and its tests
+- Afterwards, explain how the struct format works
+
+**What the AI did**
+- Wrote `packetlab/protocol.py`
   - `encode`
-  - `decode_header`: TCP 프레이밍용
-  - `decode`: UDP 데이터그램용
+  - `decode_header`: for TCP framing
+  - `decode`: for UDP datagrams
   - `make_packet`
-- `tests/test_protocol.py` 작성 (pytest 19개 통과)
-  - 왕복 변환
-  - 바이트 배치 (빅엔디언)
-  - 경계값
-  - 잘못된 magic / version / proto / 길이 거부
+- Wrote `tests/test_protocol.py` (19 pytest tests pass)
+  - round-trip conversion
+  - byte layout (big-endian)
+  - boundary values
+  - rejecting bad magic / version / proto / length
 
-**배운 점 (초안)**
-- `struct` 형식 `"!HBBIQH"`의 각 글자는 정해진 크기의 정수 하나를 뜻함
-  - `!`는 빅엔디언에 패딩 없음 → 헤더가 정확히 18바이트
-- 빅엔디언(네트워크 바이트 순서)은 큰 자리 바이트를 먼저 보냄
-  - 서로 다른 CPU끼리도 같은 값으로 읽게 하려는 약속
-- UDP 패킷을 1200B 이하로 두는 이유: IP 단편화를 피하기 위해
-  - 단편화되면 조각 하나만 잃어도 데이터그램 전체를 잃음
+**What I learned (draft)**
+- Each letter of the `struct` format `"!HBBIQH"` is one integer of a fixed size
+  - `!` means big-endian with no padding → the header is exactly 18 bytes
+- Big-endian (network byte order) sends the most significant byte first
+  - an agreement so that different CPUs read the same value
+- Why UDP packets stay at 1200B or less: to avoid IP fragmentation
+  - once fragmented, losing a single fragment loses the whole datagram
 
 ---
 
-## 2단계 — 마일스톤 2: TCP 수신 + 송신 (2026-11-23)
+## Step 2 — Milestone 2: TCP receive + send (2026-11-23)
 
-**요청**
-- "다음" (마일스톤 2 진행)
+**Request**
+- "Next" (continue with milestone 2)
 
-**한 일**
+**What the AI did**
 - `packetlab/tcp_receiver.py`
-  - `read_packet`: `readexactly`로 헤더 18B를 읽고, 이어서 payload를 읽는 프레이밍
-  - 연결 처리: 정상 종료(FIN), 리셋(RST), 잘못된 데이터 각각 처리
+  - `read_packet`: framing that reads the 18B header with `readexactly`, then the payload
+  - connection handling: clean close (FIN), reset (RST) and bad data each handled
 - `packetlab/sender.py`
-  - `TCP_NODELAY` 설정
-  - 목표 시각 기준 속도 조절
-  - `drain()`으로 backpressure 처리
-- `packetlab/server.py`: 1초마다 콘솔에 요약 출력 (임시 집계기)
-- `tests/test_tcp.py` 10개
-  - 붙은 패킷, 쪼개진 패킷, 경계에 걸친 조각
-  - EOF 처리
-  - 실제 소켓으로 1000개 순서대로 수신
-  - 속도 제한, Nagle 끔
-  - 잘못된 클라이언트 격리
-  - 전체 29개 통과
-- 실제 실행 확인
-  - 300개 전송 → 300개 수신, 순서 이상 0, 평균 지연 약 0.2ms
-  - 서버가 없을 때 "연결 거부됨" 메시지 출력
+  - sets `TCP_NODELAY`
+  - rate control based on target send times
+  - backpressure with `drain()`
+- `packetlab/server.py`: prints a summary to the console every second (temporary aggregator)
+- 10 tests in `tests/test_tcp.py`
+  - glued packets, split packets, chunks crossing boundaries
+  - EOF handling
+  - 1000 packets received in order over a real socket
+  - rate limiting, Nagle off
+  - isolating a misbehaving client
+  - 29 tests pass in total
+- Checked by actually running it
+  - sent 300 → received 300, no ordering problems, average latency about 0.2ms
+  - "connection refused" message when no server is running
 
-**배운 점 (초안)**
-- TCP에서 `send` 1번이 `recv` 1번과 대응하지 않음
-  - 패킷 경계는 앱이 길이 필드로 직접 만들어야 함
-- `writer.write()`는 커널 송신 버퍼에 넣을 뿐이고, 재전송과 순서 보장은 커널 TCP가 처리함
-  - 버퍼가 차면 `drain()`에서 기다림 (흐름 제어 / 혼잡 제어의 영향)
-- 연결 종료 두 가지
-  - 정상 종료는 FIN → 수신 쪽에서 EOF로 보임
-  - 강제 종료는 RST → `ConnectionResetError`
-  - 서버가 없는 포트로 SYN을 보내면 RST가 돌아와서 연결이 거부됨
+**What I learned (draft)**
+- In TCP, one `send` does not map to one `recv`
+  - the app has to create packet boundaries itself with a length field
+- `writer.write()` only puts data into the kernel send buffer; kernel TCP handles retransmission and ordering
+  - when the buffer is full, `drain()` waits (an effect of flow control / congestion control)
+- Two ways a connection ends
+  - a clean close is FIN → seen as EOF on the receiving side
+  - a forced close is RST → `ConnectionResetError`
+  - sending a SYN to a port with no server gets an RST back, so the connection is refused
 
 ---
 
-## 3단계 — 마일스톤 3: UDP 수신 + 통계 (2026-11-23)
+## Step 3 — Milestone 3: UDP receive + statistics (2026-11-23)
 
-**요청**
-- "마일스톤 3 진행"
+**Request**
+- "Continue with milestone 3"
 
-**한 일**
+**What the AI did**
 - `packetlab/stats.py`
-  - 흐름(전송 프로토콜, 송신자 주소)별로 집계
-    - 손실 (seq 구멍), 순서 뒤바뀜, 중복
-    - 지연 평균 / p95, RFC 3550 지터, 최근 1초 처리량
-  - `StatsHub`: 락으로 보호 (fallback 스레드 대비), 프로토콜별 최신 흐름 제공, 오래된 흐름 정리
-- `packetlab/udp_receiver.py`: `DatagramProtocol`, `SO_RCVBUF` 1MB, 잘못된 데이터그램은 세고 무시
+  - aggregates per flow (transport protocol, sender address)
+    - loss (seq holes), reordering, duplicates
+    - latency avg / p95, RFC 3550 jitter, throughput over the last second
+  - `StatsHub`: protected by a lock (for the fallback thread), gives the latest flow per protocol, cleans up old flows
+- `packetlab/udp_receiver.py`: `DatagramProtocol`, `SO_RCVBUF` 1MB, bad datagrams are counted and ignored
 - `packetlab/sender.py`
-  - UDP 송신 추가, `--proto both`(기본)로 TCP와 UDP 동시 송신
-  - 속도 조절 로직을 `_paced`로 분리
-- `packetlab/server.py`: TCP와 UDP를 함께 수신, 1초마다 프로토콜별 요약 출력
-- 테스트 15개 추가 (`test_stats.py` 11개, `test_udp.py` 4개), 전체 44개 통과
-- 실제 실행 확인
-  - 400개씩 동시 전송 → 양쪽 모두 손실 0
-  - 평균 지연: TCP 약 0.19ms, UDP 약 0.14ms
+  - added UDP sending; `--proto both` (default) sends TCP and UDP at the same time
+  - moved the rate control into `_paced`
+- `packetlab/server.py`: receives TCP and UDP together, prints a per-protocol summary every second
+- 15 tests added (11 in `test_stats.py`, 4 in `test_udp.py`), 44 pass in total
+- Checked by actually running it
+  - sent 400 of each at the same time → no loss on either side
+  - average latency: TCP about 0.19ms, UDP about 0.14ms
 
-**배운 점 (초안)**
-- UDP에는 연결이 없음
-  - 서버가 없어도 `sendto()`는 성공함
-  - 받았는지는 송신자가 알 수 없고, 수신자가 seq로 손실을 추론해야 함
-- seq만으로는 맨 끝 패킷이 유실된 것을 알 수 없음
-  - 아직 안 온 건지 사라진 건지 구분 불가
-- 손실이 없어도 UDP가 TCP보다 지연이 약간 짧음
-  - TCP는 ACK 처리, 버퍼 관리 같은 추가 작업이 있기 때문
-- 지터는 "지연이 얼마나 들쭉날쭉한가"를 나타내고, RFC 3550은 이를 1/16 지수 평균으로 계산함
+**What I learned (draft)**
+- UDP has no connection
+  - `sendto()` succeeds even with no server
+  - the sender cannot know what was received; the receiver has to infer loss from seq
+- seq alone cannot tell that the very last packets were lost
+  - no way to tell "not here yet" from "gone"
+- Even without loss, UDP latency is a little lower than TCP's
+  - because TCP does extra work such as ACK processing and buffer management
+- Jitter means "how uneven the latency is"; RFC 3550 computes it as a 1/16 exponential average
 
 ---
 
-## 4단계 — 마일스톤 4: 손실 주입 + TCP 재전송 카운터 (2026-11-23)
+## Step 4 — Milestone 4: loss injection + TCP retransmit counter (2026-11-23)
 
-**요청**
-- "마일스톤 4 진행"
-- netem_off.sh가 원래 상태로 되돌리는지 검증
+**Request**
+- "Continue with milestone 4"
+- Verify that netem_off.sh restores the original state
 
-**한 일**
-- `tcpinfo.py`: `TCP_CONNECTION_INFO`로 소켓별 재전송 수, SRTT, cwnd를 읽음 (sudo 불필요)
-- `control.py`: 제어 채널(UDP 9003)로 sender가 200ms마다 서버에 보고
-- sender: 소켓을 닫기 전에 모든 데이터가 ACK될 때까지 기다린 뒤 최종 보고
+**What the AI did**
+- `tcpinfo.py`: reads per-socket retransmit count, SRTT and cwnd with `TCP_CONNECTION_INFO` (no sudo needed)
+- `control.py`: the sender reports to the server every 200ms over the control channel (UDP 9003)
+- sender: before closing the socket, waits until all data is ACKed, then sends a final report
 - `scripts/netem_on|off|check.sh`, `netstat_retrans.sh`
-  - 메인 룰셋 대신 하위 anchor `com.apple/packetlab`만 사용 (`/etc/pf.conf` 주석 근거)
-- 테스트 59개 통과
-- **sudo 검증 (내가 직접 실행)**
-  - `netem_check.sh` 전 항목 통과
-    - off 후 상태가 원래와 같음
-    - off를 두 번 실행해도 같음
-  - 손실 5% + 지연 20ms 조건에서 1000개 전송
-    - TCP 재전송 96세그먼트 (전송 1096)
+  - uses only the sub-anchor `com.apple/packetlab` instead of the main ruleset (based on the comments in `/etc/pf.conf`)
+- 59 tests pass
+- **sudo verification (run by me)**
+  - every item in `netem_check.sh` passed
+    - after off, the state equals the original
+    - running off twice gives the same state
+  - sent 1000 packets with 5% loss + 20ms delay
+    - TCP retransmitted 96 segments (1096 sent)
     - SRTT 20ms
-    - `sudo netstat` 차이도 21378 − 21282 = **96**으로 정확히 일치
+    - the `sudo netstat` difference was also 21378 − 21282 = **96**, an exact match
 
-**배운 점 (초안)**
-- TCP 재전송은 보내는 쪽 커널에서 일어남
-  - 받는 쪽에서는 손실 0%로 보이지만, 보내는 쪽 카운터에는 흔적이 남음
-- 재전송 96개는 단순 계산값(1000 × 5% = 50)의 약 2배
-  - 재전송한 세그먼트도 다시 유실될 수 있음
-  - 타임아웃이나 tail loss probe 때문에 여러 세그먼트를 한꺼번에 다시 보낼 수 있음
-  - → 실험 단계에서 원인 확인 필요
-- `pfctl -E/-X`는 참조 카운트 방식이라 내가 켠 만큼만 반납할 수 있음
-- 실수: 서버가 실행 중인 터미널에 다른 명령을 입력함
-  - 포그라운드 프로그램이 터미널을 차지하고 있으면 입력이 쉘에 가지 않음
-  - → 서버용과 실험용 터미널을 따로 써야 함
-- 참고: netem_on.sh를 실행할 때 나오는 pfctl의 "-f 사용 시 메인 룰셋이 flush될 수 있음" 경고
-  - pfctl이 늘 출력하는 일반 경고
-  - 우리는 하위 anchor에만 로드하고, check에서도 메인 룰셋이 그대로임을 확인함
+**What I learned (draft)**
+- TCP retransmission happens in the sending side's kernel
+  - the receiver sees 0% loss, but the sender's counters keep a trace
+- 96 retransmissions is about twice the simple estimate (1000 × 5% = 50)
+  - a retransmitted segment can itself be lost again
+  - a timeout or tail loss probe can resend several segments at once
+  - → find the cause during the experiment step
+- `pfctl -E/-X` is reference-counted, so I can release exactly what I enabled
+- Mistake: I typed other commands into the terminal where the server was running
+  - while a foreground program owns the terminal, input does not reach the shell
+  - → use separate terminals for the server and for experiments
+- Note: the pfctl warning shown when running netem_on.sh ("-f may flush the main ruleset")
+  - a generic warning pfctl always prints
+  - we only load into a sub-anchor, and the check confirmed the main ruleset was unchanged
 
-**서버 쪽 결과 (같은 실험, 최종 줄)**
+**Server-side results (same experiment, final line)**
 
-| | 수신 | 손실 | 평균 지연 | p95 지연 | 지터 | 재전송 |
+| | Received | Lost | Avg latency | p95 latency | Jitter | Retransmits |
 |---|---|---|---|---|---|---|
 | TCP | 1000 | 0 (0.0%) | 34.26ms | 101.38ms | 0.77ms | 96 |
 | UDP | 942 | 58 (5.8%) | 20.24ms | 21.10ms | 0.62ms | — |
 
-- 핵심 메시지 확인: UDP는 손실이 그대로 드러나고, TCP는 손실 0% 대신 지연이 늘어남
-- TCP 평균 지연이 20ms(주입한 지연)보다 14ms 더 김 → Head-of-Line blocking
-  - 세그먼트 하나가 유실되면, 그 뒤에 도착한 패킷들도 재전송분이 올 때까지 수신 버퍼에서 대기함
-  - 그래서 유실된 패킷만이 아니라 여러 패킷의 지연이 함께 늘어남
-- p95 지연이 실험 초반 약 210ms에서 끝날 때 약 101ms로 줄어듦
-  - 추측: 연결 초반에는 RTT 추정이 덜 돼서 재전송 타이머가 길고, 그래서 복구가 느렸을 수 있음
-  - → 실험 단계에서 시간대별로 확인 필요
+- Core message confirmed: UDP shows its loss as is, while TCP keeps 0% loss and pays in latency
+- TCP average latency is 14ms more than the injected 20ms → head-of-line blocking
+  - when one segment is lost, packets that arrive after it also wait in the receive buffer until the retransmission arrives
+  - so not only the lost packet but many packets get delayed together
+- p95 latency went from about 210ms early in the experiment to about 101ms at the end
+  - guess: early in the connection the RTT estimate is not settled, so the retransmission timer is long and recovery was slow
+  - → check over time during the experiment step
 
-## 5. 대시보드 + 브라우저 실험 버튼 (2026-11-25)
+---
 
-**내 요청**
-- "계속 터미널에서만 쓰는 형식이야?" → 브라우저 중심 방향으로 결정, 대시보드에 "실험 시작" 버튼 추가
+## Step 5 — Dashboard + in-browser experiment button (2026-11-25)
 
-**AI가 한 일**
-- `experiment.py`: 버튼 실험 파라미터 검증, server의 asyncio 루프 안에서 sender 코드 실행 (동시 실행 거부)
-- `dashboard_core.py`: 라우팅(`/`, `/app.js`, `/api/stats`, `/api/run`, `/events`), SSE 메시지 생성
-  - 클라이언트마다 커서를 두고 새로 생긴 (seq, 지연) 샘플만 보냄
-- `http_raw.py`: asyncio 소켓 위에서 HTTP 요청 줄/헤더/Content-Length 본문을 직접 파싱, SSE 스트리밍
-- `http_fallback.py`: 같은 core를 http.server로 감싼 대안 (`server.py --http stdlib`)
-- `web/index.html`, `web/app.js`: 손실률·재전송 카드, 패킷별 지연 산점도(canvas 직접 그리기, 외부 라이브러리 없음)
-- DESIGN.md 1·4·7절에 버튼 방식과 경로 표 반영
-- 테스트 77개 통과 (raw/stdlib 두 구현 모두 같은 테스트로 확인)
-- 브라우저에서 버튼으로 1000개 실험 → 손실 0%, 재전송 0 (손실 주입 없음) 실시간 갱신 확인
+**My request**
+- "Is it always going to be terminal-only?" → decided on a browser-first approach, added a "Start experiment" button to the dashboard
 
-**배운 점 (초안)**
-- HTTP도 TCP 위의 텍스트일 뿐: 요청의 끝은 "빈 줄"과 Content-Length로 정한다 → 데이터 패킷의 프레이밍과 같은 문제
-- SSE: Content-Length 없이 응답 본문을 계속 이어 보내는 방식. `data: ...` 뒤 빈 줄이 메시지 하나
-- POST에 `application/json`만 받게 하면 다른 사이트가 몰래 실험을 시작시키는 것(CSRF)을 막을 수 있다
-- 손실 주입이 없어도 가끔 지연이 30ms까지 튐 → 네트워크가 아니라 맥/파이썬 스케줄링 잡음. 실험 해석할 때 주의
+**What the AI did**
+- `experiment.py`: validates button experiment parameters, runs the sender code inside the server's asyncio loop (rejects concurrent runs)
+- `dashboard_core.py`: routing (`/`, `/app.js`, `/api/stats`, `/api/run`, `/events`), builds SSE messages
+  - each client has a cursor, so only new (seq, latency) samples are sent
+- `http_raw.py`: parses the HTTP request line/headers/Content-Length body by hand on asyncio sockets, streams SSE
+- `http_fallback.py`: the same core wrapped in http.server as a fallback (`server.py --http stdlib`)
+- `web/index.html`, `web/app.js`: loss rate and retransmit cards, per-packet latency scatter plot (drawn on canvas, no external library)
+- Updated DESIGN.md sections 1, 4 and 7 with the button and the route table
+- 77 tests pass (both raw and stdlib checked with the same tests)
+- Ran a 1000-packet experiment from the browser button → 0% loss, 0 retransmits (no loss injected), live updates confirmed
 
-## 5-1. 화면·메시지 영어로 전환 (2026-11-25)
+**What I learned (draft)**
+- HTTP is just text on top of TCP: where a request ends is decided by the blank line and Content-Length → the same framing problem as our data packets
+- SSE: the response body keeps going with no Content-Length. Each `data: ...` followed by a blank line is one message
+- Accepting only `application/json` on POST stops other sites from secretly starting an experiment (CSRF)
+- Even with no loss injected, latency sometimes jumps to 30ms → Mac/Python scheduling noise, not the network. Keep in mind when interpreting results
 
-**내 요청**
-- 영어 수업이라 언어가 모두 영어여야 함
-- 손실 5% + 지연 20ms 대시보드 실험 결과 캡처 공유: TCP 손실 0%·재전송 103/1103, UDP 손실 5.7%(943/1000), p95 TCP 101ms vs UDP 21ms
+## Step 5-1 — UI and messages switched to English (2026-11-25)
 
-**AI가 한 일**
-- 사용자에게 보이는 문구를 전부 영어로: 대시보드(index.html, app.js), API 오류 메시지, 서버/sender 콘솔 로그, CLI 도움말, netem 스크립트 출력
-- 코드 주석과 docstring은 CLAUDE.md 규칙대로 한국어 유지 (변경 여부는 사용자 결정 대기)
-- 손실이 없을 때 요약 문장을 따로 표시, 드롭다운 폭 수정
-- 테스트 77개 통과, 브라우저에서 영어 화면 확인
+**My request**
+- It's an English-taught course, so everything has to be in English
+- Shared a dashboard screenshot of the 5% loss + 20ms delay experiment: TCP 0% loss with 103/1103 retransmits, UDP 5.7% loss (943/1000), p95 TCP 101ms vs UDP 21ms
 
-**배운 점 (초안)**
-- 대시보드 그래프에서 TCP 지연이 약 350ms까지 솟았다가 사선으로 내려오는 모양이 두 번 보임
-  - 유실된 세그먼트가 재전송될 때까지 뒤 패킷들이 줄줄이 대기 → 먼저 보낸 패킷일수록 오래 기다림 (Head-of-Line blocking)
-  - 같은 구간에 UDP는 점이 빠지기만 하고 지연은 20ms 그대로
+**What the AI did**
+- All user-facing text in English: dashboard (index.html, app.js), API error messages, server/sender console logs, CLI help, netem script output
+- Code comments and docstrings stayed Korean per the CLAUDE.md rule at the time (waiting for my decision)
+- Separate summary sentence when there is no loss, fixed the dropdown width
+- 77 tests pass, English page checked in the browser
+
+**What I learned (draft)**
+- On the dashboard chart, TCP latency twice shoots up to about 350ms and then slopes back down
+  - packets queue up behind a lost segment until it is retransmitted → the earlier a packet was sent, the longer it waits (head-of-line blocking)
+  - over the same stretch, UDP only has missing dots and its latency stays at 20ms
+
+## Step 5-2 — Comments and docs switched to English (2026-11-26)
+
+**My request**
+- "Comments and docs in English too"
+
+**What the AI did**
+- Changed the CLAUDE.md rule: comments in English, everything in the repository in English (chat explanations stay in Korean)
+- Translated every code comment and docstring (packetlab/, tests/, web/, scripts/) and all of DESIGN.md and this log
+- Code behavior unchanged; 77 tests pass
+
+**What I learned (draft)**
+- Keeping user-facing text and comments in one language from the start avoids a large translation pass later

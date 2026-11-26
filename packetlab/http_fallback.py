@@ -1,8 +1,8 @@
-"""대시보드 HTTP 서버 (대안): 표준 라이브러리 http.server를 별도 스레드에서 실행한다.
+"""Dashboard HTTP server (fallback): runs the standard library's http.server in a separate thread.
 
-DESIGN.md 4절의 예외 규정: raw 구현이 불안정하면 `server.py --http stdlib`로 바꿔 쓴다.
-요청 파싱만 http.server가 대신하고, 라우팅과 SSE 메시지는 dashboard_core를 그대로 쓴다.
-TCP/UDP 데이터 경로는 이 모듈과 상관없이 계속 asyncio 소켓을 쓴다.
+The exception in DESIGN.md section 4: if the raw implementation is unstable, use `server.py --http stdlib`.
+Only request parsing is done by http.server; routing and SSE messages still come from dashboard_core.
+The TCP/UDP data path is unaffected and keeps using asyncio sockets.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from .dashboard_core import MAX_BODY, SSE_INTERVAL_S, Dashboard, json_response
 
 def _make_handler(dash: Dashboard):
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, format, *args):  # 요청마다 콘솔에 찍지 않음
+        def log_message(self, format, *args):  # don't print every request to the console
             pass
 
         def _dispatch(self, method: str) -> None:
@@ -54,7 +54,7 @@ def _make_handler(dash: Dashboard):
                     self.wfile.flush()
                     time.sleep(SSE_INTERVAL_S)
             except (BrokenPipeError, ConnectionResetError):
-                pass  # 브라우저가 연결을 닫음
+                pass  # the browser closed the connection
 
         def do_GET(self):
             self._dispatch("GET")
@@ -66,8 +66,8 @@ def _make_handler(dash: Dashboard):
 
 
 def start(dash: Dashboard, host: str = "127.0.0.1", port: int = 8080) -> ThreadingHTTPServer:
-    """서버를 데몬 스레드에서 시작하고 돌려준다. 끝낼 때는 shutdown()과 server_close()를 부른다."""
+    """Start the server on a daemon thread and return it. Call shutdown() and server_close() to stop."""
     httpd = ThreadingHTTPServer((host, port), _make_handler(dash))
-    httpd.daemon_threads = True  # SSE 스레드가 프로그램 종료를 막지 않게 한다
+    httpd.daemon_threads = True  # SSE threads must not keep the program from exiting
     threading.Thread(target=httpd.serve_forever, name="http-fallback", daemon=True).start()
     return httpd

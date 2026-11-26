@@ -13,10 +13,10 @@ from packetlab.sender import send_tcp
 from packetlab.stats import MAX_FLOWS, StatsHub
 from packetlab.tcp_receiver import start_tcp_server
 
-mac_only = pytest.mark.skipif(sys.platform != "darwin", reason="TCP_CONNECTION_INFO는 macOS 전용")
+mac_only = pytest.mark.skipif(sys.platform != "darwin", reason="TCP_CONNECTION_INFO is macOS-only")
 
 
-# --- tcpinfo 파싱 ------------------------------------------------------------
+# --- tcpinfo parsing ------------------------------------------------------------
 
 def _fake_raw():
     u8 = (4, 6, 6, 0)
@@ -59,13 +59,13 @@ def test_read_real_socket():
         info = tcpinfo.read(c)
         assert info.state == tcpinfo.TCPS_ESTABLISHED
         assert info.tx_bytes >= 5000
-        assert info.tx_retransmit_packets == 0  # 루프백, 손실 주입 없음
+        assert info.tx_retransmit_packets == 0  # loopback, no loss injected
     finally:
         for x in (c, s, srv):
             x.close()
 
 
-# --- 제어 메시지 --------------------------------------------------------------
+# --- control messages --------------------------------------------------------------
 
 def test_control_roundtrip():
     info = tcpinfo.parse(_fake_raw())
@@ -91,15 +91,15 @@ def test_control_rejects_bad_messages(msg):
         control.decode(msg)
 
 
-# --- StatsHub 병합 ------------------------------------------------------------
+# --- StatsHub merge ------------------------------------------------------------
 
 def test_hub_attaches_tcp_info_to_matching_flow_only():
     hub = StatsHub()
     hub.record(p.PROTO_TCP, p.Packet(p.PROTO_TCP, 0, 0), 1, ("127.0.0.1", 1))
-    hub.record_tcp_info(("127.0.0.1", 2), {"tx_retransmit_packets": 99})  # 다른 흐름
+    hub.record_tcp_info(("127.0.0.1", 2), {"tx_retransmit_packets": 99})  # a different flow
     assert hub.snapshot(1)["tcp"]["tcp_info"] is None
     hub.record_tcp_info(("127.0.0.1", 1), {"tx_retransmit_packets": 3})
-    hub.record_tcp_info(("127.0.0.1", 1), {"tx_retransmit_packets": 5})  # 누적값 → 덮어씀
+    hub.record_tcp_info(("127.0.0.1", 1), {"tx_retransmit_packets": 5})  # cumulative -> overwrites
     assert hub.snapshot(1)["tcp"]["tcp_info"] == {"tx_retransmit_packets": 5}
 
 
@@ -110,7 +110,7 @@ def test_hub_bounds_tcp_info_entries():
     assert len(hub._tcp_info) == MAX_FLOWS
 
 
-# --- 실제 송수신 + 제어 채널 ---------------------------------------------------
+# --- real send/receive + control channel ---------------------------------------------------
 
 @mac_only
 def test_sender_reports_retransmit_counter_to_server():
@@ -129,7 +129,7 @@ def test_sender_reports_retransmit_counter_to_server():
                 if s and s["tcp_info"] and s["tcp_info"]["tx_bytes"] >= 300 * 118:
                     return s
                 await asyncio.sleep(0.01)
-            raise AssertionError("최종 보고가 도착하지 않음")
+            raise AssertionError("final report never arrived")
         finally:
             ctrl.close()
             tcp.close()
@@ -138,6 +138,6 @@ def test_sender_reports_retransmit_counter_to_server():
     s = asyncio.run(run())
     info = s["tcp_info"]
     assert s["received"] == 300
-    assert info["tx_bytes"] == 300 * (p.HEADER_SIZE + 100)  # 최종 보고 = 보낸 바이트 전부
-    assert info["snd_sbbytes"] == 0  # 소켓을 닫기 전에 모두 ACK됨
-    assert info["tx_retransmit_packets"] == 0  # 루프백, 손실 주입 없음
+    assert info["tx_bytes"] == 300 * (p.HEADER_SIZE + 100)  # final report = all bytes sent
+    assert info["snd_sbbytes"] == 0  # everything ACKed before the socket closed
+    assert info["tx_retransmit_packets"] == 0  # loopback, no loss injected

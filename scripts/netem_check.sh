@@ -1,10 +1,10 @@
 #!/bin/bash
-# netem_off.sh가 pf/dummynet을 정말 원래 상태로 되돌리는지 검증한다.
+# Verifies that netem_off.sh really restores pf/dummynet to the original state.
 #
 #   sudo scripts/netem_check.sh
 #
-# 순서: 스냅샷(before) → on → 실제로 바뀌었는지 확인 → off → 스냅샷(after) → diff
-#       → off를 한 번 더 실행(멱등성) → 스냅샷(after2) → diff
+# Order: snapshot(before) -> on -> check it really changed -> off -> snapshot(after) -> diff
+#        -> run off again (idempotency) -> snapshot(after2) -> diff
 set -uo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$DIR/netem_lib.sh"
@@ -18,7 +18,7 @@ fail=0
 pass() { echo "  [PASS] $*"; }
 bad()  { echo "  [FAIL] $*"; fail=1; }
 
-# 검증 도중 어디서 멈추든 끝나면 반드시 off를 실행한다
+# Wherever the check stops, always run off at the end
 trap '[[ -f $STATE ]] && "$DIR/netem_off.sh" >/dev/null 2>&1' EXIT
 
 echo "1) Save original state"

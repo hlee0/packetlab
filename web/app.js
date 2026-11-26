@@ -1,16 +1,15 @@
-// PacketLab 대시보드: /events(SSE)로 받은 값을 화면에 그린다. 외부 라이브러리 없음.
-// 화면에 보이는 문구는 영어 (영어 수업).
+// PacketLab dashboard: draws the values received from /events (SSE). No external libraries.
 
 const $ = (id) => document.getElementById(id);
-const series = { tcp: [], udp: [] };  // [seq, 지연 ms] 목록
+const series = { tcp: [], udp: [] };  // list of [seq, latency ms]
 let lastStats = null;
 let drawPending = false;
 
 const fmt = (v, digits = 1, unit = "") => (v === null || v === undefined ? "–" : v.toFixed(digits) + unit);
 const pct = (v) => (v === null || v === undefined ? "–" : (v * 100).toFixed(1) + "%");
 
-// --- SSE 연결 ----------------------------------------------------------------
-// EventSource는 서버가 끊어도 자동으로 다시 연결한다 (서버가 보낸 retry: 2000 → 2초 뒤)
+// --- SSE connection ----------------------------------------------------------------
+// EventSource reconnects automatically if the server drops (after the server's retry: 2000 -> 2 s)
 const es = new EventSource("/events");
 es.onopen = () => { $("conn").className = "ok"; $("conn").textContent = "Connected"; };
 es.onerror = () => { $("conn").className = "bad"; $("conn").textContent = "Disconnected (reconnecting)"; };
@@ -18,7 +17,7 @@ es.onmessage = (ev) => {
   const msg = JSON.parse(ev.data);
   for (const name of ["tcp", "udp"]) {
     const s = msg.series[name];
-    if (s.reset) series[name] = [];  // 새 흐름(새 실험)이면 그래프를 비운다
+    if (s.reset) series[name] = [];  // new flow (new experiment): clear the chart
     for (const p of s.points) series[name].push(p);
   }
   lastStats = msg.stats;
@@ -27,7 +26,7 @@ es.onmessage = (ev) => {
   if (!drawPending) { drawPending = true; requestAnimationFrame(() => { drawPending = false; drawChart(); }); }
 };
 
-// --- 숫자 카드 ---------------------------------------------------------------
+// --- number cards ---------------------------------------------------------------
 function rows(table, items) {
   table.innerHTML = items.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
 }
@@ -76,7 +75,7 @@ function renderStats(st) {
   }
 }
 
-// --- 실험 시작 버튼 -----------------------------------------------------------
+// --- start experiment button -----------------------------------------------------------
 function renderRun(run) {
   if (!run) return;
   const btn = $("run-btn");
@@ -114,7 +113,7 @@ $("run-form").addEventListener("submit", async (e) => {
   }
 });
 
-// --- 지연 그래프 (canvas 직접 그리기) ------------------------------------------
+// --- latency chart (drawn directly on canvas) ------------------------------------------
 function niceStep(range, ticks) {
   const raw = range / ticks;
   const mag = 10 ** Math.floor(Math.log10(raw));
@@ -144,7 +143,7 @@ function drawChart() {
   const X = (x) => pad.l + (x / xMax) * pw;
   const Y = (y) => pad.t + ph - (y / yMax) * ph;
 
-  // 격자와 눈금
+  // grid and ticks
   ctx.strokeStyle = color("--line"); ctx.fillStyle = color("--muted");
   ctx.font = "11px -apple-system, sans-serif"; ctx.lineWidth = 1;
   ctx.textAlign = "right"; ctx.textBaseline = "middle";
@@ -155,7 +154,7 @@ function drawChart() {
   ctx.textAlign = "center"; ctx.textBaseline = "top";
   for (let x = 0; x <= xMax; x += xStep) ctx.fillText(x + "", X(x), h - pad.b + 6);
 
-  // 점: UDP를 먼저, TCP를 위에 그린다
+  // dots: draw UDP first, TCP on top
   for (const [name, cvar] of [["udp", "--udp"], ["tcp", "--tcp"]]) {
     ctx.fillStyle = color(cvar);
     for (const [x, y] of series[name]) ctx.fillRect(X(x) - 1.25, Y(y) - 1.25, 2.5, 2.5);

@@ -1,10 +1,10 @@
-"""대시보드 로직: HTTP를 어떻게 주고받는지(raw / http.server)와 무관한 부분.
+"""Dashboard logic: the part that does not depend on how HTTP is carried (raw / http.server).
 
-- handle(): (메서드, 경로, 헤더, 본문) → Response. 라우팅 표와 정적 파일 로딩을 담당한다.
-- SseStream: 클라이언트 하나에 보낼 SSE 메시지를 만든다.
-  클라이언트마다 "어디까지 샘플을 보냈는지" 커서를 따로 기억해서, 새로 생긴 샘플만 보낸다.
+- handle(): (method, path, headers, body) -> Response. Owns the routing table and static file loading.
+- SseStream: builds the SSE messages for one client.
+  Each client has its own cursor ("which samples were already sent"), so only new samples are sent.
 
-http_raw.py와 http_fallback.py는 이 모듈을 똑같이 사용하므로, 전송 방식만 갈아끼울 수 있다.
+http_raw.py and http_fallback.py both use this module the same way, so only the transport is swapped.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 from . import experiment
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-# URL → 파일. 고정 목록만 제공하므로 "/../../etc/passwd" 같은 경로 조작이 통하지 않는다.
+# URL -> file. Only this fixed list is served, so path tricks like "/../../etc/passwd" do not work.
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
@@ -64,7 +64,7 @@ class Dashboard:
         return SseStream(self.hub, self.runner)
 
     def handle(self, method: str, target: str, headers: dict, body: bytes) -> Response:
-        """headers의 키는 소문자여야 한다 (HTTP 헤더 이름은 대소문자를 구분하지 않음)."""
+        """Header keys must be lowercase (HTTP header names are case-insensitive)."""
         path = _path(target)
         if path in STATIC:
             if method != "GET":
@@ -89,7 +89,7 @@ class Dashboard:
     def _start_run(self, headers: dict, body: bytes) -> Response:
         ctype = headers.get("content-type", "").split(";")[0].strip().lower()
         if ctype != "application/json":
-            # 보안: 다른 사이트의 <form>은 application/json을 보낼 수 없다 (CSRF 방지)
+            # Security: a <form> on another site cannot send application/json (CSRF protection)
             return json_response(415, {"error": "Content-Type must be application/json"})
         if len(body) > MAX_BODY:
             return json_response(413, {"error": "body too large"})
@@ -103,7 +103,7 @@ class Dashboard:
 
 
 class SseStream:
-    """SSE 메시지 형식: 'data: <JSON>\\n\\n'. 빈 줄(\\n\\n)이 메시지 하나의 끝을 뜻한다."""
+    """SSE message format: 'data: <JSON>\\n\\n'. The blank line (\\n\\n) marks the end of one message."""
 
     def __init__(self, hub, runner=None) -> None:
         self.hub = hub
@@ -111,14 +111,14 @@ class SseStream:
         self._cursors: dict[str, tuple[str | None, int]] = {"tcp": (None, 0), "udp": (None, 0)}
 
     def first_message(self) -> bytes:
-        # retry: 연결이 끊기면 브라우저(EventSource)가 2초 뒤 자동으로 다시 연결한다
+        # retry: if the connection drops, the browser (EventSource) reconnects automatically after 2 s
         return b"retry: 2000\n\n"
 
     def next_message(self) -> bytes:
         series = {}
         for name, (flow_id, sent) in self._cursors.items():
             new_id, total, points = self.hub.samples(name, flow_id, sent)
-            # 흐름이 바뀌면(새 실험) 브라우저가 그래프를 지우도록 reset을 알린다
+            # when the flow changes (new experiment), send reset so the browser clears the chart
             series[name] = {"flow": new_id, "reset": new_id != flow_id, "points": points}
             self._cursors[name] = (new_id, total)
         msg = {

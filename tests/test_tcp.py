@@ -14,7 +14,7 @@ def _pkt_bytes(seq, size=10):
 
 
 def _reader_with(*chunks, eof=True):
-    """StreamReader에 바이트 조각을 직접 넣어, 네트워크가 데이터를 어떻게 잘라 보내는지 흉내 낸다."""
+    """Feed byte chunks into a StreamReader directly, imitating how the network splits data."""
     r = asyncio.StreamReader()
     for c in chunks:
         r.feed_data(c)
@@ -24,7 +24,7 @@ def _reader_with(*chunks, eof=True):
 
 
 def _run_read(*chunks, all_packets=True):
-    """이벤트 루프 안에서 reader를 만들어 읽는다 (StreamReader는 실행 중인 루프가 필요)."""
+    """Create and read the reader inside the event loop (StreamReader needs a running loop)."""
     async def run():
         r = _reader_with(*chunks)
         return await (_read_all(r) if all_packets else read_packet(r))
@@ -38,15 +38,15 @@ async def _read_all(reader):
     return out
 
 
-# --- 프레이밍 ---------------------------------------------------------------
+# --- framing ---------------------------------------------------------------
 
 def test_coalesced_packets_are_split():
-    """패킷 3개가 한 덩어리로 붙어서 도착한 경우."""
+    """Three packets arrive glued together in one chunk."""
     assert [x.seq for x in _run_read(_pkt_bytes(0) + _pkt_bytes(1) + _pkt_bytes(2))] == [0, 1, 2]
 
 
 def test_fragmented_packet_is_reassembled():
-    """패킷 하나가 1바이트씩 쪼개져서 도착한 경우."""
+    """One packet arrives split into 1-byte pieces."""
     data = _pkt_bytes(7, size=50)
 
     async def run():
@@ -62,7 +62,7 @@ def test_fragmented_packet_is_reassembled():
 
 
 def test_boundary_straddling_chunks():
-    """패킷 경계와 상관없이 잘린 조각들 (헤더 중간과 payload 중간에서 잘림)."""
+    """Chunks cut regardless of packet boundaries (cut mid-header and mid-payload)."""
     data = _pkt_bytes(0) + _pkt_bytes(1) + _pkt_bytes(2)
     chunks = [data[:5], data[5:23], data[23:40], data[40:]]
     assert [x.seq for x in _run_read(*chunks)] == [0, 1, 2]
@@ -72,13 +72,13 @@ def test_clean_eof_returns_none():
     assert _run_read(all_packets=False) is None
 
 
-@pytest.mark.parametrize("cut", [5, p.HEADER_SIZE + 3])  # 헤더 중간 / payload 중간
+@pytest.mark.parametrize("cut", [5, p.HEADER_SIZE + 3])  # mid-header / mid-payload
 def test_eof_mid_packet_raises(cut):
     with pytest.raises(p.ProtocolError, match="connection closed"):
         _run_read(_pkt_bytes(0)[:cut], all_packets=False)
 
 
-# --- 실제 소켓 ---------------------------------------------------------------
+# --- real sockets ---------------------------------------------------------------
 
 async def _with_server(body):
     received = []
@@ -96,7 +96,7 @@ async def _wait_for(cond, timeout=2.0):
     deadline = time.monotonic() + timeout
     while not cond():
         if time.monotonic() > deadline:
-            raise AssertionError("시간 초과")
+            raise AssertionError("timed out")
         await asyncio.sleep(0.01)
 
 
@@ -117,7 +117,7 @@ def test_rate_limits_sending():
     async def body(port, received):
         t0 = time.monotonic()
         await send_tcp("127.0.0.1", port, count=20, rate=200, size=0)
-        # 패킷 20개를 초당 200개로 보내면, 마지막 패킷은 19/200 = 0.095초 뒤에 나간다
+        # sending 20 packets at 200/s, the last one goes out 19/200 = 0.095 s later
         assert time.monotonic() - t0 >= 0.09
         await _wait_for(lambda: len(received) == 20)
     asyncio.run(_with_server(body))
@@ -135,9 +135,9 @@ def test_sender_disables_nagle():
 def test_bad_client_is_dropped_and_server_keeps_working():
     async def body(port, received):
         r, w = await asyncio.open_connection("127.0.0.1", port)
-        w.write(b"\xde\xad" + b"\x00" * (p.HEADER_SIZE - 2))  # magic이 틀린 헤더
+        w.write(b"\xde\xad" + b"\x00" * (p.HEADER_SIZE - 2))  # header with the wrong magic
         await w.drain()
-        assert await asyncio.wait_for(r.read(), 2) == b""  # 서버가 연결을 닫음 (EOF)
+        assert await asyncio.wait_for(r.read(), 2) == b""  # the server closes the connection (EOF)
         w.close()
         await w.wait_closed()
 

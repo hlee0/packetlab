@@ -1,4 +1,4 @@
-"""TCP 수신 서버: 바이트 스트림을 패킷 단위로 잘라(프레이밍) 콜백에 넘긴다."""
+"""TCP receive server: cuts the byte stream into packets (framing) and passes them to a callback."""
 
 from __future__ import annotations
 
@@ -13,22 +13,22 @@ from .protocol import Packet, ProtocolError
 
 log = logging.getLogger(__name__)
 
-# 콜백 형식: (받은 패킷, 수신 완료 시각 ns, 상대 주소)
+# Callback signature: (received packet, receive time in ns, peer address)
 OnPacket = Callable[[Packet, int, tuple], None]
 
 
 async def read_packet(reader: asyncio.StreamReader) -> Packet | None:
-    """스트림에서 패킷 하나를 읽는다. 상대가 정상 종료하면 None을 돌려준다.
+    """Read one packet from the stream. Returns None when the peer closes cleanly.
 
-    TCP는 바이트 스트림이라 send() 한 번이 recv() 한 번과 대응하지 않는다.
-    패킷 두 개가 한 번에 붙어서 오기도 하고, 패킷 하나가 여러 번에 나뉘어 오기도 한다.
-    그래서 readexactly()로 "정확히 N바이트"를 모아서 읽는다.
+    TCP is a byte stream, so one send() does not map to one recv().
+    Two packets can arrive glued together, and one packet can arrive split into pieces.
+    That is why we use readexactly() to collect "exactly N bytes".
     """
     try:
         header_bytes = await reader.readexactly(protocol.HEADER_SIZE)
     except asyncio.IncompleteReadError as e:
         if not e.partial:
-            # 패킷 경계에서 EOF가 왔다는 것은 상대가 FIN을 보내 연결을 정상 종료했다는 뜻이다.
+            # EOF exactly at a packet boundary means the peer sent FIN and closed the connection cleanly.
             return None
         raise ProtocolError(f"connection closed after {len(e.partial)} header bytes") from e
 
@@ -47,10 +47,10 @@ async def read_packet(reader: asyncio.StreamReader) -> Packet | None:
 async def handle_client(
     reader: asyncio.StreamReader, writer: asyncio.StreamWriter, on_packet: OnPacket
 ) -> None:
-    """연결 하나를 맡아서 패킷을 끝까지 읽는다.
+    """Handle one connection and read packets until it ends.
 
-    이 함수가 호출된 시점에는 커널이 이미 3-way handshake(SYN → SYN-ACK → ACK)를
-    끝내고 연결을 accept한 상태다.
+    By the time this is called, the kernel has already finished the 3-way handshake
+    (SYN -> SYN-ACK -> ACK) and accepted the connection.
     """
     peer = writer.get_extra_info("peername")
     log.info("TCP connected: %s", peer)
@@ -60,19 +60,20 @@ async def handle_client(
             pkt = await read_packet(reader)
             if pkt is None:
                 break
-            # 여기까지 올라온 바이트는 커널 TCP가 순서를 맞추고, 유실분은 재전송받아 채운 것이다.
-            # 그래서 앱에서는 seq가 항상 0, 1, 2, ... 순서로 보인다.
-            # 손실이 생기면 순서가 바뀌는 대신 "늦게" 도착하며, 이 지연이 TCP 손실의 흔적이다.
+            # The bytes that reach us here were put in order by kernel TCP, with lost pieces
+            # filled in by retransmission. So the app always sees seq 0, 1, 2, ... in order.
+            # Loss does not reorder anything; packets arrive *late* instead, and that delay
+            # is the trace TCP loss leaves behind.
             on_packet(pkt, time.time_ns(), peer)
             count += 1
     except ProtocolError as e:
         log.warning("TCP %s: bad data, closing connection (%s)", peer, e)
     except ConnectionResetError:
-        # 상대가 FIN 대신 RST를 보내 연결을 강제로 끊은 경우 (예: 프로세스가 갑자기 종료됨)
+        # The peer sent RST instead of FIN and forcibly closed the connection (e.g. the process died)
         log.warning("TCP %s: connection reset (RST)", peer)
     finally:
         log.info("TCP closed: %s (%d packets)", peer, count)
-        # 우리 쪽에서도 FIN을 보내 연결을 닫는다. 이미 끊긴 소켓이면 닫는 중에 나는 오류는 무시한다.
+        # Send our own FIN to close the connection. Ignore errors if the socket is already gone.
         writer.close()
         with contextlib.suppress(ConnectionError):
             await writer.wait_closed()
@@ -81,7 +82,7 @@ async def handle_client(
 async def start_tcp_server(
     on_packet: OnPacket, host: str = "127.0.0.1", port: int = 9001
 ) -> asyncio.Server:
-    """TCP 서버 소켓을 열고 listen 상태로 만든다. port=0이면 OS가 빈 포트를 고른다."""
+    """Open a TCP server socket in the listen state. With port=0 the OS picks a free port."""
     return await asyncio.start_server(
         lambda r, w: handle_client(r, w, on_packet), host, port
     )

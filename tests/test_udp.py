@@ -13,7 +13,7 @@ async def _wait_for(cond, timeout=2.0):
     deadline = time.monotonic() + timeout
     while not cond():
         if time.monotonic() > deadline:
-            raise AssertionError("시간 초과")
+            raise AssertionError("timed out")
         await asyncio.sleep(0.01)
 
 
@@ -32,13 +32,13 @@ async def _with_udp_server(body):
 
 def test_udp_1000_packets_on_loopback():
     async def body(port, received, _):
-        # 루프백은 실제 네트워크를 거치지 않아서, 손실을 주입하지 않으면 사실상 손실이 없다
+        # loopback never touches a real network, so without injected loss there is practically no loss
         assert await send_udp("127.0.0.1", port, count=1000, rate=0, size=100) == 1000
         await _wait_for(lambda: len(received) == 1000)
 
     received = asyncio.run(_with_udp_server(body))
     assert sorted(pkt.seq for pkt, _, _ in received) == list(range(1000))
-    assert len({peer for _, _, peer in received}) == 1  # 소켓 하나 = 출발 주소 하나
+    assert len({peer for _, _, peer in received}) == 1  # one socket = one source address
     assert all(pkt.proto == p.PROTO_UDP and t >= pkt.send_ts_ns for pkt, t, _ in received)
 
 
@@ -53,10 +53,10 @@ def test_bad_datagram_is_ignored():
 
 
 def test_udp_send_to_closed_port_does_not_raise():
-    """UDP는 연결 확인 과정이 없어서, 받는 쪽이 없어도 송신 자체는 성공한다."""
+    """UDP has no connection check, so sending succeeds even with no receiver."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.bind(("127.0.0.1", 0))
-        closed_port = s.getsockname()[1]  # 잠깐 열었다 닫아서 아무도 안 쓰는 포트를 얻는다
+        closed_port = s.getsockname()[1]  # open and close briefly to get a port nobody is using
     assert asyncio.run(send_udp("127.0.0.1", closed_port, count=5, rate=0, size=0)) == 5
 
 

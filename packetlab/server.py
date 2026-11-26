@@ -1,10 +1,10 @@
-"""PacketLab 서버 진입점: TCP/UDP 수신 + 통계 집계 + 웹 대시보드.
+"""PacketLab server entry point: TCP/UDP receive + stats + web dashboard.
 
-사용 예:
-    python -m packetlab.server                 # 브라우저에서 http://127.0.0.1:8080
-    python -m packetlab.server --http stdlib   # 대시보드 HTTP만 http.server로 대체
+Usage:
+    python -m packetlab.server                 # open http://127.0.0.1:8080 in a browser
+    python -m packetlab.server --http stdlib   # swap only the dashboard HTTP for http.server
 
-콘솔에도 1초마다 요약을 찍는다.
+It also prints a summary to the console every second.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ async def run(host: str, tcp_port: int, udp_port: int, control_port: int,
                 snap = hub.snapshot()
                 for name in ("tcp", "udp"):
                     s = snap[name]
-                    if s and s["pps"]:  # 최근 1초 동안 받은 게 있을 때만 출력
+                    if s and s["pps"]:  # print only if something arrived in the last second
                         log.info(format_line(s))
     finally:
         stop_http()

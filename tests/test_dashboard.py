@@ -36,7 +36,7 @@ def _hub_with(proto, peer, seqs):
     return hub
 
 
-# --- 샘플 커서 ----------------------------------------------------------------
+# --- sample cursor ----------------------------------------------------------------
 
 def test_samples_since_skips_evicted():
     f = FlowStats(p.PROTO_UDP, ("h", 1))
@@ -44,7 +44,7 @@ def test_samples_since_skips_evicted():
     for s in range(5):
         f.add(s, 0, 1_000_000, 10)
     assert f.sample_total == 5
-    assert [x[0] for x in f.samples_since(0)] == [2, 3, 4]  # 0, 1은 밀려남
+    assert [x[0] for x in f.samples_since(0)] == [2, 3, 4]  # 0 and 1 were pushed out
     assert [x[0] for x in f.samples_since(4)] == [4]
     assert f.samples_since(5) == []
 
@@ -64,12 +64,12 @@ def test_sse_stream_sends_only_new_points_and_resets_on_new_flow():
     m = msg()["series"]["udp"]
     assert not m["reset"] and [x[0] for x in m["points"]] == [2]
     assert msg()["series"]["udp"]["points"] == []
-    hub.record(p.PROTO_UDP, p.Packet(p.PROTO_UDP, 0, 0), 5_000_000, ("127.0.0.1", 2))  # 새 실험
+    hub.record(p.PROTO_UDP, p.Packet(p.PROTO_UDP, 0, 0), 5_000_000, ("127.0.0.1", 2))  # new experiment
     m = msg()["series"]["udp"]
     assert m["reset"] and [x[0] for x in m["points"]] == [0]
 
 
-# --- 라우팅 -------------------------------------------------------------------
+# --- routing -------------------------------------------------------------------
 
 def test_routes():
     dash = Dashboard(StatsHub(), FakeRunner())
@@ -92,7 +92,7 @@ def test_run_endpoint_validation():
     r = dash.handle("POST", "/api/run", {"content-type": "application/json; charset=utf-8"}, body)
     assert r.status == 202
     assert runner.started == [{"proto": "udp", "count": 10, "rate": 100, "size": 100}]
-    assert dash.handle("POST", "/api/run", JSON, body).status == 409  # 실행 중
+    assert dash.handle("POST", "/api/run", JSON, body).status == 409  # already running
 
 
 @pytest.mark.parametrize("bad", [
@@ -109,7 +109,7 @@ def test_parse_params_defaults():
     assert experiment.parse_params({"count": 5.0, "rate": 2.5})["count"] == 5
 
 
-# --- 실제 HTTP 서버 (raw / stdlib 둘 다) --------------------------------------
+# --- real HTTP servers (both raw and stdlib) --------------------------------------
 
 def _http(port, raw_request: bytes) -> bytes:
     with socket.create_connection(("127.0.0.1", port), timeout=3) as s:
@@ -130,7 +130,7 @@ def _read_sse_event(port) -> dict:
     with socket.create_connection(("127.0.0.1", port), timeout=3) as s:
         s.sendall(b"GET /events HTTP/1.1\r\nHost: x\r\n\r\n")
         buf = b""
-        while buf.count(b"\n\n") < 3:  # 헤더 끝 + retry + 첫 data
+        while buf.count(b"\n\n") < 3:  # end of headers + retry + first data
             buf += s.recv(65536)
     head, _, rest = buf.partition(b"\r\n\r\n")
     assert b"text/event-stream" in head
@@ -197,7 +197,7 @@ def test_raw_rejects_malformed_requests():
     asyncio.run(run())
 
 
-# --- 버튼 실험 전체 경로: runner가 server 루프 안에서 실제로 패킷을 보낸다 --------
+# --- full button-experiment path: the runner really sends packets inside the server loop --------
 
 def test_experiment_runner_sends_real_packets():
     async def run():
@@ -209,7 +209,7 @@ def test_experiment_runner_sends_real_packets():
             tcp.sockets[0].getsockname()[1], udp.get_extra_info("sockname")[1], 0)
         try:
             assert runner.request_start(experiment.parse_params({"count": 50, "rate": 0}))
-            assert not runner.request_start(experiment.parse_params({}))  # 동시 실행 거부
+            assert not runner.request_start(experiment.parse_params({}))  # concurrent run is rejected
             deadline = time.monotonic() + 5
             while runner.status()["state"] == "running" and time.monotonic() < deadline:
                 await asyncio.sleep(0.02)
@@ -231,7 +231,7 @@ def test_experiment_runner_reports_connection_refused():
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         dead_port = s.getsockname()[1]
-        s.close()  # listen하지 않는 포트 → SYN에 RST
+        s.close()  # nothing listens on this port -> SYN gets RST
         runner = experiment.ExperimentRunner(asyncio.get_running_loop(), "127.0.0.1", dead_port, dead_port, 0)
         runner.request_start(experiment.parse_params({"proto": "tcp", "count": 1}))
         while runner.status()["state"] == "running":

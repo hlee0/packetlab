@@ -1,12 +1,13 @@
-"""제어 채널 (UDP 9003): sender가 자기 TCP 소켓의 재전송 카운터를 server에 보고한다.
+"""Control channel (UDP 9003): the sender reports its TCP socket's retransmit counter to the server.
 
-TCP 재전송은 "보내는 쪽" 커널에서 일어나므로, 받는 쪽(server)만으로는 재전송 횟수를 알 수 없다.
-그래서 sender가 tcpinfo로 읽은 값을 200ms마다 이 채널로 보낸다.
+TCP retransmission happens in the *sending* side's kernel, so the receiver (server) alone
+cannot know how many retransmissions happened. The sender therefore reads the values with
+tcpinfo and sends them over this channel every 200ms.
 
-- 메시지는 JSON 한 줄이다. 데이터 패킷이 아니므로 바이너리 포맷을 쓰지 않았다.
-- 보고 내용은 "누적값"이라서 보고 하나가 유실돼도 다음 보고가 덮어쓴다.
-  그래서 제어 채널에는 신뢰성 없는 UDP로도 충분하다.
-- 9003 포트는 손실/지연 주입 대상에서 뺀다 (scripts/netem_on.sh).
+- Each message is one line of JSON. It is not a data packet, so no binary format is used.
+- Reports carry *cumulative* values, so if one report is lost the next one overwrites it.
+  That is why unreliable UDP is good enough for the control channel.
+- Port 9003 is excluded from loss/delay injection (scripts/netem_on.sh).
 """
 
 from __future__ import annotations
@@ -22,12 +23,12 @@ log = logging.getLogger(__name__)
 
 MAX_MESSAGE = 4096
 
-# 콜백 형식: (TCP 흐름의 송신자 주소, tcpinfo 딕셔너리)
+# Callback signature: (sender address of the TCP flow, tcpinfo dict)
 OnTcpInfo = Callable[[tuple, dict], None]
 
 
 def encode_tcp_info(flow_addr: tuple, info: TcpInfo) -> bytes:
-    """flow_addr: sender 쪽 TCP 소켓의 (ip, port). server가 보는 peername과 같다."""
+    """flow_addr: (ip, port) of the sender's TCP socket. Same as the peername the server sees."""
     msg = {"type": "tcp_info", "flow": [flow_addr[0], flow_addr[1]], "info": info.to_dict()}
     return json.dumps(msg, separators=(",", ":")).encode()
 
