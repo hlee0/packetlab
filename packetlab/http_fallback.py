@@ -7,6 +7,7 @@ The TCP/UDP data path is unaffected and keeps using asyncio sockets.
 
 from __future__ import annotations
 
+import socketserver
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -65,9 +66,18 @@ def _make_handler(dash: Dashboard):
     return Handler
 
 
+class _Server(ThreadingHTTPServer):
+    def server_bind(self) -> None:
+        # HTTPServer.server_bind() also calls socket.getfqdn(host), a reverse DNS lookup that only
+        # fills in a display name. On some machines (seen on macOS CI) it takes tens of seconds,
+        # so bind the TCP socket and skip the lookup.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def start(dash: Dashboard, host: str = "127.0.0.1", port: int = 8080) -> ThreadingHTTPServer:
     """Start the server on a daemon thread and return it. Call shutdown() and server_close() to stop."""
-    httpd = ThreadingHTTPServer((host, port), _make_handler(dash))
+    httpd = _Server((host, port), _make_handler(dash))
     httpd.daemon_threads = True  # SSE threads must not keep the program from exiting
     threading.Thread(target=httpd.serve_forever, name="http-fallback", daemon=True).start()
     return httpd

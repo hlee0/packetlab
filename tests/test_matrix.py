@@ -46,7 +46,7 @@ def test_matrix_dry_run_writes_results(tmp_path):
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         api = matrix.Api(port=web)
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 60  # CI machines can be slow to start Python
         while not api.reachable():
             assert time.monotonic() < deadline, "server did not start"
             time.sleep(0.1)

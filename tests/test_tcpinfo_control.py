@@ -33,7 +33,7 @@ def test_struct_size_is_112():
 
 def test_parse_maps_fields():
     info = tcpinfo.parse(_fake_raw())
-    assert info.state == tcpinfo.TCPS_ESTABLISHED
+    assert info.state == tcpinfo.MAC_ESTABLISHED  # macOS numbering, whatever OS runs the test
     assert (info.rto_ms, info.srtt_ms, info.rttvar_ms) == (230, 2, 1)
     assert (info.snd_cwnd, info.snd_sbbytes) == (12345, 77)
     assert (info.tx_packets, info.tx_bytes) == (100, 50000)

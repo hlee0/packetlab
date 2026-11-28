@@ -197,7 +197,10 @@ async def send_udp(host: str, port: int, count: int, rate: float, size: int) -> 
             sent += 1
     finally:
         transport.close()  # flush datagrams left in the asyncio buffer, then close the socket
-        await proto.closed
+        # Wait for connection_lost, but not forever: on Windows with Python 3.9 the Proactor event
+        # loop sometimes never reports that a UDP transport closed (seen in CI).
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(asyncio.shield(proto.closed), 2)
     if proto.errors:
         log.warning("UDP send errors: %d", proto.errors)
     return sent

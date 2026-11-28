@@ -48,7 +48,7 @@ def test_python_m_packetlab_runs_an_experiment(http):
     )
     base = f"http://127.0.0.1:{web}"
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 60  # CI machines can be slow to start Python
         while True:
             try:
                 _get(base + "/api/stats")

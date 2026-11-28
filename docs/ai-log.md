@@ -344,3 +344,9 @@ For each step, a short record of **my request / what the AI did / what I learned
 
 **What the AI did**
 - Put the real clone URL into the README, connected the remote, renamed the branch to `main`, pushed from my terminal (I handled any GitHub login myself)
+- First CI run on GitHub Actions: all 6 jobs failed, for four separate reasons found in the logs:
+  1. a test compared the macOS struct's state with the *current OS's* constant (fails on Linux/Windows) → test fixed
+  2. `--http stdlib` did not start within 15 s on macOS CI: `http.server` does a reverse DNS lookup (`getfqdn`) at startup → skipped it
+  3. Windows + Python 3.9: experiments never finished; the 3.9 Proactor loop sometimes never reports that a UDP transport closed → wait at most 2 s
+  4. Ubuntu 26.04 has no Python 3.9 → test 3.9 on ubuntu-22.04; updated actions to drop the Node 20 deprecation warning
+- Good news from the same run: the Linux `TCP_INFO` real-socket tests and the Windows end-to-end run passed on the first try
