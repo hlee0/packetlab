@@ -1,6 +1,6 @@
 # PacketLab experiment results
 
-Recorded 2026-11-28 20:52 on Darwin 14.2.1 (arm64), Python 3.13.3.  
+Recorded 2026-11-28 20:52 on macOS 14.2.1 (arm64), Python 3.13.3.  
 Loss injection: macOS dummynet via pf sub-anchor; loss and delay on packets to the data ports only.  
 Each run: 1000 packets over TCP and UDP side by side, 100 packets/s, 100 B payload; 3 run(s) per condition, values are means.
 

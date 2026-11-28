@@ -79,7 +79,10 @@ class ScatterChart {
       ctx.fillText(+y.toFixed(3) + "", pad.l - 6, this.Y(y));
     }
     ctx.textAlign = "center"; ctx.textBaseline = "top";
-    for (let x = 0; x <= xMax; x += xStep) ctx.fillText(x + "", this.X(x), h - pad.b + 6);
+    for (let x = 0; x <= xMax; x += xStep) {
+      ctx.textAlign = x + xStep > xMax ? "right" : "center";  // keep the last label inside the canvas
+      ctx.fillText(x + "", x + xStep > xMax ? Math.min(this.X(x), w - 1) : this.X(x), h - pad.b + 6);
+    }
 
     // dots: draw UDP first, TCP on top
     for (const [name, cvar] of [["udp", "--udp"], ["tcp", "--tcp"]]) {

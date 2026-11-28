@@ -318,3 +318,21 @@ For each step, a short record of **my request / what the AI did / what I learned
 - "Retransmitted segments" is not "lost packets": TCP re-packetizes bytes, and some retransmissions are spurious (detected with DSACK)
 - Two independent measurements agreeing (socket counter vs netstat) makes a number trustworthy
 - A hypothesis has to be checked against data; the "initial RTO" guess turned out wrong
+
+## Step 9 — README (required 2) (2026-11-28)
+
+**My request**
+- "Start now" (README: screenshots at the top, how to run per OS, requirements, results table and charts with retransmissions, why loss injection is needed and that macOS needs admin rights)
+
+**What the AI did**
+- `README.md`: screenshot at the top, quick start per OS (Python 3.9+, one command), feature table per OS (retransmit counter N/A on Windows), "Why loss has to be injected" (kernel-level loss, admin rights, pf restore verified), results table + 3 charts + 5 findings, how it works, layout, tests, limitations, AI usage
+- Screenshots taken with headless Chrome and an empty temporary profile, so no personal tabs or bookmarks can appear: `docs/images/dashboard-recorded.png`, `docs/images/dashboard-live.png`
+- Fixed the last x-axis label being cut off on the dashboard chart; the recorded system name now says "macOS 14.2.1" instead of the kernel name "Darwin"
+- Privacy check: no personal strings or secrets in tracked files or screenshots. **Open:** my email is in the author field of every commit
+- Found that iCloud "Optimize Mac Storage" had evicted 12 project files (reads stalled); downloaded them again
+- Every README link and command checked; 90 tests pass
+
+**What I learned (draft)**
+- A README is for someone who has never seen the project: put the result first, then the one command to run it
+- Git history keeps author emails; check them before making a repository public
+- Keeping a project in an iCloud-synced folder can make files temporarily unavailable

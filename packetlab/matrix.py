@@ -183,7 +183,8 @@ def run_matrix(api: Api, losses, delays, repeats: int, params: dict, dry_run: bo
     timeout = params["count"] / max(params["rate"], 1) + 60
     data = {
         "recorded_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "system": f"{platform.system()} {platform.mac_ver()[0] or platform.release()} "
+        "system": f"{'macOS' if sys.platform == 'darwin' else platform.system()} "
+                  f"{platform.mac_ver()[0] or platform.release()} "
                   f"({platform.machine()}), Python {platform.python_version()}",
         "method": "none (dry run)" if dry_run else
                   "macOS dummynet via pf sub-anchor; loss and delay on packets to the data ports only",
