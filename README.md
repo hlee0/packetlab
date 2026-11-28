@@ -49,7 +49,7 @@ If port 8080 is busy: `python -m packetlab --http-port 8081`. All options: `pyth
 | Kernel loss/delay injection scripts | — | ✓ (admin) | —² |
 
 ¹ Windows has no way to read it from the Python standard library; the dashboard shows "N/A" and everything else works.
-² Linux has `tc netem`, but this project only ships scripts for macOS.
+² Possible with Linux's `tc netem`, but not scripted in this project (see *Other operating systems* below).
 
 ![Live tab after a run on localhost without loss injection: both protocols delivered every packet](docs/images/dashboard-live.png)
 
@@ -72,10 +72,6 @@ python3 -m packetlab                                  # then use the Live tab
 sudo scripts/netem_off.sh                             # always turn it off afterwards
 ```
 
-![Live tab with 5% loss and +20 ms delay injected: UDP lost 56 of 1000 packets, TCP lost none but retransmitted 80 segments, and TCP's p95 latency rose to 50.5 ms vs 21.0 ms for UDP](docs/images/dashboard-live-loss.png)
-
-*Live tab with loss injected (5% loss, +20 ms). UDP lost 56 packets. TCP delivered all 1,000 but retransmitted 80 segments; the big ramp at the start is a retransmission timeout, the short spikes are fast retransmissions.*
-
 To repeat every measurement below in one go (about 5 minutes; it turns loss injection off at the end, even on Ctrl+C):
 
 ```bash
@@ -83,6 +79,8 @@ sudo python3 -m packetlab.matrix
 ```
 
 Only the loss injection runs as root. The runner starts the PacketLab server as your normal user, and the results are written to `results/`.
+
+**Other operating systems.** All measurements in this project were made on macOS. Linux has an equivalent kernel feature (`tc netem`), and on Windows the same is possible inside a Linux environment such as a Docker container. This project does not include or test scripts for those; on any OS, the **Recorded results** tab shows the macOS measurements without admin rights.
 
 ---
 

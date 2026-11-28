@@ -372,3 +372,15 @@ For each step, a short record of **my request / what the AI did / what I learned
 
 **What I learned (draft)**
 - A dashboard is easier to read, and easier to defend, with a few numbers that each answer one question: did it arrive (loss rate), what did it cost (retransmissions), and how late (average and p95)
+
+## Step 12 — README: what about other operating systems? (2026-11-28)
+
+**My request / decision**
+- The professor may not be able to inject loss (Windows has no built-in tool). I decided not to build Linux/Docker support: the screenshots and Recorded results show the experiment in my environment, and the README only says briefly that Linux (`tc netem`) or Docker makes the same possible, without code or detailed steps
+
+**What the AI did**
+- Added a short "Other operating systems" paragraph, worded as "possible but not included or tested here"
+- Removed the old loss screenshot (`dashboard-live-loss.png`), because it still showed the metrics removed in step 11; the Recorded results screenshot and the charts show the loss behavior
+
+**What I learned (draft)**
+- Say exactly what was tested: "measured on macOS" is a fact, "works on Windows with Docker" is only a possibility
