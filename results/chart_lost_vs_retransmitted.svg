@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" width="760" height="340" role="img" aria-label="UDP shows the loss, TCP hides it by retransmitting">
+
+<style>
+  .surface { fill: #fcfcfb; } .title { fill: #0b0b0b; } .text { fill: #52514e; }
+  .grid { stroke: #e4e3df; } .axis { stroke: #c9c8c2; }
+  .tcp { fill: #2a78d6; } .udp { fill: #eb6834; }
+  text { font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .title { font-size: 15px; font-weight: 600; } .small { font-size: 11px; }
+  @media (prefers-color-scheme: dark) {
+    .surface { fill: #1a1a19; } .title { fill: #f0efec; } .text { fill: #c3c2b7; }
+    .grid { stroke: #2e2e2c; } .axis { stroke: #4a4a47; }
+    .tcp { fill: #3987e5; } .udp { fill: #d95926; }
+  }
+</style>
+
+<rect class="surface" width="760" height="340" rx="8"/>
+<text class="title" x="56" y="24">UDP shows the loss, TCP hides it by retransmitting</text>
+<text class="text small" x="56" y="42">Per run of 1,000 packets: UDP packets lost vs TCP segments retransmitted (TCP lost: 0)</text>
+<rect class="tcp" x="614" y="14" width="10" height="10" rx="2"/>
+<text class="text" x="629" y="23">TCP</text>
+<rect class="udp" x="674" y="14" width="10" height="10" rx="2"/>
+<text class="text" x="689" y="23">UDP</text>
+<line class="grid" x1="56" x2="744" y1="282.0" y2="282.0"/>
+<text class="text small" x="48" y="286.0" text-anchor="end">0</text>
+<line class="grid" x1="56" x2="744" y1="227.5" y2="227.5"/>
+<text class="text small" x="48" y="231.5" text-anchor="end">50</text>
+<line class="grid" x1="56" x2="744" y1="173.0" y2="173.0"/>
+<text class="text small" x="48" y="177.0" text-anchor="end">100</text>
+<line class="grid" x1="56" x2="744" y1="118.5" y2="118.5"/>
+<text class="text small" x="48" y="122.5" text-anchor="end">150</text>
+<line class="grid" x1="56" x2="744" y1="64.0" y2="64.0"/>
+<text class="text small" x="48" y="68.0" text-anchor="end">200</text>
+<text class="text small" x="48" y="54" text-anchor="end">packets</text>
+<rect class="tcp" x="78.0" y="281.0" width="20.0" height="1"/>
+<rect class="udp" x="100.0" y="281.0" width="20.0" height="1"/>
+<text class="text" x="99.0" y="298" text-anchor="middle">0%</text>
+<path class="tcp" d="M164.0,282.0 V271.8 Q164.0,267.8 168.0,267.8 H180.0 Q184.0,267.8 184.0,271.8 V282.0 Z"/>
+<path class="udp" d="M186.0,282.0 V278.4 Q186.0,274.4 190.0,274.4 H202.0 Q206.0,274.4 206.0,278.4 V282.0 Z"/>
+<text class="text" x="185.0" y="298" text-anchor="middle">1%</text>
+<path class="tcp" d="M250.0,282.0 V237.3 Q250.0,233.3 254.0,233.3 H266.0 Q270.0,233.3 270.0,237.3 V282.0 Z"/>
+<path class="udp" d="M272.0,282.0 V232.2 Q272.0,228.2 276.0,228.2 H288.0 Q292.0,228.2 292.0,232.2 V282.0 Z"/>
+<text class="text" x="271.0" y="298" text-anchor="middle">5%</text>
+<path class="tcp" d="M336.0,282.0 V206.4 Q336.0,202.4 340.0,202.4 H352.0 Q356.0,202.4 356.0,206.4 V282.0 Z"/>
+<text class="text small" x="346.0" y="197.4" text-anchor="middle">73</text>
+<path class="udp" d="M358.0,282.0 V176.3 Q358.0,172.3 362.0,172.3 H374.0 Q378.0,172.3 378.0,176.3 V282.0 Z"/>
+<text class="text small" x="368.0" y="167.3" text-anchor="middle">101</text>
+<text class="text" x="357.0" y="298" text-anchor="middle">10%</text>
+<text class="text small" x="228.0" y="318" text-anchor="middle">loss injected, +0 ms delay</text>
+<rect class="tcp" x="422.0" y="281.0" width="20.0" height="1"/>
+<rect class="udp" x="444.0" y="281.0" width="20.0" height="1"/>
+<text class="text" x="443.0" y="298" text-anchor="middle">0%</text>
+<path class="tcp" d="M508.0,282.0 V268.6 Q508.0,264.6 512.0,264.6 H524.0 Q528.0,264.6 528.0,268.6 V282.0 Z"/>
+<path class="udp" d="M530.0,282.0 V275.1 Q530.0,271.1 534.0,271.1 H546.0 Q550.0,271.1 550.0,275.1 V282.0 Z"/>
+<text class="text" x="529.0" y="298" text-anchor="middle">1%</text>
+<path class="tcp" d="M594.0,282.0 V182.4 Q594.0,178.4 598.0,178.4 H610.0 Q614.0,178.4 614.0,182.4 V282.0 Z"/>
+<path class="udp" d="M616.0,282.0 V231.9 Q616.0,227.9 620.0,227.9 H632.0 Q636.0,227.9 636.0,231.9 V282.0 Z"/>
+<text class="text" x="615.0" y="298" text-anchor="middle">5%</text>
+<path class="tcp" d="M680.0,282.0 V100.0 Q680.0,96.0 684.0,96.0 H696.0 Q700.0,96.0 700.0,100.0 V282.0 Z"/>
+<text class="text small" x="690.0" y="91.0" text-anchor="middle">171</text>
+<path class="udp" d="M702.0,282.0 V175.2 Q702.0,171.2 706.0,171.2 H718.0 Q722.0,171.2 722.0,175.2 V282.0 Z"/>
+<text class="text small" x="712.0" y="166.2" text-anchor="middle">102</text>
+<text class="text" x="701.0" y="298" text-anchor="middle">10%</text>
+<text class="text small" x="572.0" y="318" text-anchor="middle">loss injected, +50 ms delay</text>
+<line class="axis" x1="56" x2="744" y1="282" y2="282"/>
+</svg>

@@ -280,3 +280,41 @@ For each step, a short record of **my request / what the AI did / what I learned
 - Running only the part that needs root as root (least privilege): the web server never runs as root
 - netstat changes "packet"/"packets" with the number, so text output must be normalized before comparing
 - A `finally` block is the right place to restore system state (pf) whatever happens
+
+## Step 8 — Experiment results (milestone 6) (2026-11-28)
+
+**My request**
+- "Can't you run it in the terminal?" → the AI stopped the old server and typed `sudo python3 -m packetlab.matrix` into my terminal; I typed only the password (the AI does not enter passwords)
+
+**What the AI did**
+- Ran the matrix: loss 0/1/5/10% × delay 0/50 ms, 3 runs each, 1000 packets per protocol per run (24 runs, about 5 minutes); pf restored afterwards (state file gone)
+- Committed `results/` (recorded.json, matrix.csv, summary.md, 3 SVG charts); checked they contain no personal information
+- Checked the charts and the dashboard's Recorded results tab with the real data
+- Analyzed the netstat sub-counters and the per-packet latency (below)
+
+**Results (means of 3 runs)**
+
+| Loss | Delay | UDP lost | TCP lost | TCP retransmits | TCP p95 | UDP p95 |
+|---|---|---|---|---|---|---|
+| 0% | 0 ms | 0 | 0 | 0 | 0.4 ms | 0.4 ms |
+| 1% | 0 ms | 7 | 0 | 13 | 0.4 ms | 0.4 ms |
+| 5% | 0 ms | 49 | 0 | 45 | 27.5 ms | 0.4 ms |
+| 10% | 0 ms | 101 | 0 | 73 | 254.5 ms | 0.4 ms |
+| 0% | 50 ms | 0 | 0 | 0 | 51.1 ms | 51.1 ms |
+| 1% | 50 ms | 10 | 0 | 16 | 57.6 ms | 51.0 ms |
+| 5% | 50 ms | 50 | 0 | 95 | 241.6 ms | 51.1 ms |
+| 10% | 50 ms | 102 | 0 | 171 | 358.4 ms | 51.1 ms |
+
+**Findings**
+- Core message confirmed in every condition: UDP loses about the injected rate; TCP loses nothing but retransmits, and its p95 latency grows with loss while UDP's stays at the injected delay
+- Cross-check: the per-socket counter (`TCP_CONNECTION_INFO`) and the system-wide `netstat` difference agree in every lossy condition (0%/0 ms shows 2 in netstat = other apps' traffic)
+- **Why retransmits ≠ lost packets (the open question from step 4)**
+  - With +50 ms delay, TCP retransmits about 1.7–1.9× the lost packets. netstat shows many *DSACK* reports (54 per run at 5%, 95 at 10%) and *probe timeout → SACK-based rescue retransmit* (39 / 63). So about half the retransmissions were **spurious**: a tail-loss probe resent data that had actually arrived, and the receiver reported the duplicate with DSACK. 95 − 54 ≈ 41 needed retransmissions ≈ the ~50 losses
+  - With 0 ms delay, TCP retransmits *fewer* segments than UDP loses (73 vs 101 at 10%). The retransmitted segments carried 536 B on average = about 4.5 of our 118-B packets: TCP is a byte stream, so one retransmission can carry the bytes of several waiting packets at once
+- **Two kinds of latency spikes** (per-packet chart): short ones of about +1 RTT (fast/early retransmit after duplicate ACKs, ~100 ms at +50 ms delay) and long ramps of 250–400 ms (retransmission timeouts, counted as "retransmit timeout" in netstat: 8 per run at 10%/0 ms). The long ramps dominate p95
+- The guess from step 4 ("p95 is higher early in the run because the RTO is not tuned yet") is **not supported**: p95 by quarter of a run shows no early-high pattern; it depends on when timeouts happen
+
+**What I learned (draft)**
+- "Retransmitted segments" is not "lost packets": TCP re-packetizes bytes, and some retransmissions are spurious (detected with DSACK)
+- Two independent measurements agreeing (socket counter vs netstat) makes a number trustworthy
+- A hypothesis has to be checked against data; the "initial RTO" guess turned out wrong
