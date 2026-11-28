@@ -353,3 +353,22 @@ For each step, a short record of **my request / what the AI did / what I learned
 - Second CI run: 5 of 6 jobs passed. Windows + Python 3.9 still failed: its default Proactor event loop delivered only the first UDP datagram → on Windows with Python < 3.10 only, PacketLab switches to the Selector event loop (`packetlab/__init__.py`)
 - Made the repository public; checked without login that the page, README, images, charts and ZIP download all load (HTTP 200)
 - I ran a live experiment with 5% loss / +20 ms myself (UDP lost 56, TCP 0 lost / 80 retransmits, p95 50.5 vs 21.0 ms); cropped my screenshot to the dashboard only (no browser tabs) and added it to the README as `docs/images/dashboard-live-loss.png`
+
+## Step 11 — Fewer metrics: only what I understand (2026-11-28)
+
+**My request / decision**
+- **I decided to cut the numbers down to the core metrics I understand and can explain myself.** The dashboard showed too many values, and not all of them were from class or necessary.
+- Keep: the one-line summary, loss rate, retransmission count, latency (average and p95), the latency chart
+- Remove completely (not hidden behind a "Details" button): congestion window, SRTT, jitter, throughput, reordered/duplicate counts, peer address — on the dashboard, in the recorded results, in the README, and in code that only existed for them
+- Add a short note next to p95: "the latency of the slowest 5% of packets"
+
+**What the AI did**
+- Dashboard (Live and Recorded): removed those rows and cards; UDP's second card now says "Retransmitted 0 — UDP never resends" to mirror TCP's; p95 rows carry the note, and the recorded table has a footnote
+- Code: `stats.py` no longer computes jitter, throughput, reordering/duplicate counts or bytes (duplicates are still filtered so the loss rate stays correct); `tcpinfo.py` reads only the counters still used (retransmissions, segments sent, unACKed bytes); the server console line, the sender log, and the matrix CSV were trimmed to match
+- Results: dropped the jitter columns from `results/recorded.json` and `results/matrix.csv` (no measured value changed)
+- README and DESIGN updated; new screenshots of the trimmed dashboard
+- Kept on purpose: the netstat cross-check in the README analysis, because it is the evidence that the retransmission count is right
+- Tests: removed the tests for jitter and throughput, adjusted the rest; 89 pass
+
+**What I learned (draft)**
+- A dashboard is easier to read, and easier to defend, with a few numbers that each answer one question: did it arrive (loss rate), what did it cost (retransmissions), and how late (average and p95)

@@ -137,11 +137,14 @@ function rows(table, items) {
   table.innerHTML = items.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
 }
 
+// The two latency rows shown for each protocol (Live and Recorded views).
+const P95_LABEL = 'p95 latency <span class="note">(the slowest 5% of packets)</span>';
+const latencyRows = (avg, p95) => [["Avg latency", fmt(avg, 2, " ms")], [P95_LABEL, fmt(p95, 2, " ms")]];
+
 function renderStats(st) {
   const t = st.tcp, u = st.udp;
   if (t) {
     const info = t.tcp_info;
-    $("tcp-peer").textContent = t.peer;
     $("tcp-loss").textContent = pct(t.loss_rate);
     $("tcp-loss-sub").textContent = `received ${t.received} / expected ${t.expected}`;
     $("tcp-retx").textContent = info ? info.tx_retransmit_packets : platform.tcp_info ? "–" : "N/A";
@@ -150,26 +153,12 @@ function renderStats(st) {
       : platform.tcp_info
         ? "No retransmit counter reported"
         : `Not available on ${platform.os} (works on macOS and Linux)`;
-    rows($("tcp-table"), [
-      ["Avg latency", fmt(t.latency_avg_ms, 2, " ms")],
-      ["p95 latency", fmt(t.latency_p95_ms, 2, " ms")],
-      ["Jitter (RFC 3550)", fmt(t.jitter_ms, 3, " ms")],
-      ["Throughput", `${t.pps} pps · ${fmt(t.mbps, 3, " Mbps")}`],
-      ["SRTT (kernel RTT estimate)", info ? info.srtt_ms + " ms" : platform.tcp_info ? "–" : "N/A"],
-      ["Congestion window (cwnd)", info ? info.snd_cwnd.toLocaleString("en-US") + " B" : platform.tcp_info ? "–" : "N/A"],
-    ]);
+    rows($("tcp-table"), latencyRows(t.latency_avg_ms, t.latency_p95_ms));
   }
   if (u) {
-    $("udp-peer").textContent = u.peer;
     $("udp-loss").textContent = pct(u.loss_rate);
     $("udp-loss-sub").textContent = `received ${u.received} / expected ${u.expected} (lost ${u.lost})`;
-    $("udp-reorder").textContent = `${u.reordered} / ${u.duplicates}`;
-    rows($("udp-table"), [
-      ["Avg latency", fmt(u.latency_avg_ms, 2, " ms")],
-      ["p95 latency", fmt(u.latency_p95_ms, 2, " ms")],
-      ["Jitter (RFC 3550)", fmt(u.jitter_ms, 3, " ms")],
-      ["Throughput", `${u.pps} pps · ${fmt(u.mbps, 3, " Mbps")}`],
-    ]);
+    rows($("udp-table"), latencyRows(u.latency_avg_ms, u.latency_p95_ms));
   }
   if (t && u && t.tcp_info && u.lost === 0 && t.tcp_info.tx_retransmit_packets === 0) {
     $("headline").textContent =
@@ -241,8 +230,7 @@ function summarize(c) {
     label: `${c.loss_pct}% loss, +${c.delay_ms} ms`, runs: runs.length,
     udpLost: m("udp_lost"), udpLossPct: m("udp_loss_pct"), udpSent: m("udp_sent"),
     tcpLost: m("tcp_lost"), tcpRetx: m("tcp_retransmits"), tcpRetxMin: Math.min(...retx), tcpRetxMax: Math.max(...retx),
-    tcpSegs: m("tcp_segments_sent"), tcpAvg: m("tcp_avg_ms"), tcpP95: m("tcp_p95_ms"), tcpJit: m("tcp_jitter_ms"),
-    udpAvg: m("udp_avg_ms"), udpP95: m("udp_p95_ms"), udpJit: m("udp_jitter_ms"), netstat: m("netstat_retransmitted"),
+    tcpAvg: m("tcp_avg_ms"), tcpP95: m("tcp_p95_ms"), udpAvg: m("udp_avg_ms"), udpP95: m("udp_p95_ms"),
   };
 }
 
@@ -283,15 +271,8 @@ function renderRecorded() {
   $("rec-tcp-retx-sub").textContent = s.runs > 1 ? `mean of ${s.runs} runs (${s.tcpRetxMin}–${s.tcpRetxMax})` : "";
   $("rec-udp-lost").textContent = fmt(s.udpLost, 0);
   $("rec-udp-lost-sub").textContent = `${fmt(s.udpLossPct)}% of ${fmt(s.udpSent, 0)} sent`;
-  rows($("rec-tcp-table"), [
-    ["Avg latency", fmt(s.tcpAvg, 2, " ms")], ["p95 latency", fmt(s.tcpP95, 2, " ms")],
-    ["Jitter (RFC 3550)", fmt(s.tcpJit, 3, " ms")], ["Segments sent", fmt(s.tcpSegs, 0)],
-    ["netstat cross-check", fmt(s.netstat, 0)],
-  ]);
-  rows($("rec-udp-table"), [
-    ["Avg latency", fmt(s.udpAvg, 2, " ms")], ["p95 latency", fmt(s.udpP95, 2, " ms")],
-    ["Jitter (RFC 3550)", fmt(s.udpJit, 3, " ms")],
-  ]);
+  rows($("rec-tcp-table"), latencyRows(s.tcpAvg, s.tcpP95));
+  rows($("rec-udp-table"), latencyRows(s.udpAvg, s.udpP95));
   $("rec-chart-title").textContent = `One-way latency per packet at ${s.label} (x: seq, y: ms)`;
   recChart.set(c.samples || { tcp: [], udp: [] });
 

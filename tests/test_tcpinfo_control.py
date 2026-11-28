@@ -34,11 +34,9 @@ def test_struct_size_is_112():
 def test_parse_maps_fields():
     info = tcpinfo.parse(_fake_raw())
     assert info.state == tcpinfo.MAC_ESTABLISHED  # macOS numbering, whatever OS runs the test
-    assert (info.rto_ms, info.srtt_ms, info.rttvar_ms) == (230, 2, 1)
-    assert (info.snd_cwnd, info.snd_sbbytes) == (12345, 77)
+    assert info.snd_sbbytes == 77
     assert (info.tx_packets, info.tx_bytes) == (100, 50000)
     assert (info.tx_retransmit_bytes, info.tx_retransmit_packets) == (1800, 12)
-    assert (info.rx_packets, info.rx_bytes, info.rx_out_of_order_bytes) == (90, 1000, 0)
 
 
 def test_parse_rejects_short_buffer():
@@ -72,12 +70,9 @@ def test_linux_struct_size_is_216():
 def test_parse_linux_maps_fields():
     info = tcpinfo.parse_linux(_fake_linux_raw())
     assert info.state == tcpinfo.LINUX_ESTABLISHED
-    assert (info.rto_ms, info.srtt_ms, info.rttvar_ms) == (204, 20, 3)
-    assert (info.snd_cwnd, info.snd_ssthresh) == (10_000, 7_000)  # segments x mss
     assert info.snd_sbbytes == 2 * 1000 + 500  # unacked segments + not yet sent
     assert (info.tx_packets, info.tx_bytes) == (100, 50_000)
     assert (info.tx_retransmit_packets, info.tx_retransmit_bytes) == (12, 1_800)
-    assert (info.rx_packets, info.rx_bytes) == (90, 9000)
 
 
 def test_parse_linux_accepts_old_short_struct():

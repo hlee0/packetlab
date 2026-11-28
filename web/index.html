@@ -39,7 +39,7 @@
   .card h2 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
   .tcp .dot { background: var(--tcp); } .udp .dot { background: var(--udp); }
-  .peer { font-weight: normal; color: var(--muted); font-size: 12px; }
+  .peer, .note { font-weight: normal; color: var(--muted); font-size: 12px; }
   .big { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
   .big div { border-radius: 8px; padding: 8px 10px; background: var(--bg); }
   .big .label { font-size: 12px; color: var(--muted); }
@@ -117,7 +117,7 @@
 
     <div class="grid">
       <section class="card tcp">
-        <h2><span class="dot"></span>TCP <span class="peer" id="tcp-peer"></span></h2>
+        <h2><span class="dot"></span>TCP</h2>
         <div class="big">
           <div><div class="label">Loss rate (receiver)</div><div class="value" id="tcp-loss">–</div><div class="sub" id="tcp-loss-sub"></div></div>
           <div class="highlight"><div class="label">Retransmitted segments</div><div class="value" id="tcp-retx">–</div><div class="sub" id="tcp-retx-sub">Losses TCP hid by resending</div></div>
@@ -125,10 +125,10 @@
         <table id="tcp-table"></table>
       </section>
       <section class="card udp">
-        <h2><span class="dot"></span>UDP <span class="peer" id="udp-peer"></span></h2>
+        <h2><span class="dot"></span>UDP</h2>
         <div class="big">
           <div><div class="label">Loss rate</div><div class="value" id="udp-loss">–</div><div class="sub" id="udp-loss-sub"></div></div>
-          <div><div class="label">Reordered / duplicates</div><div class="value" id="udp-reorder">–</div><div class="sub">UDP does not fix order or duplicates</div></div>
+          <div><div class="label">Retransmitted</div><div class="value">0</div><div class="sub">UDP never resends</div></div>
         </div>
         <table id="udp-table"></table>
       </section>
@@ -185,6 +185,7 @@
     <section class="card" id="rec-table-card" hidden>
       <h2>All conditions <span class="peer">(means over repeated runs)</span></h2>
       <div class="table-scroll"><table class="data" id="rec-table"></table></div>
+      <div class="hint">p95 = the latency of the slowest 5% of packets.</div>
     </section>
   </div>
 </main>

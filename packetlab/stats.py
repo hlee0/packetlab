@@ -1,4 +1,7 @@
-"""Per-flow receive statistics: loss, reordering, duplicates, latency, jitter, throughput.
+"""Per-flow receive statistics: loss and one-way latency (average and p95).
+
+Only the metrics shown on the dashboard are computed (simplified on 2026-11-28 to the ones the author
+can explain): loss rate, average latency, p95 latency, plus per-packet samples for the chart.
 
 flow = (transport protocol, sender address)
 - TCP: one connection is one flow.
@@ -21,7 +24,6 @@ from . import protocol
 from .protocol import Packet
 
 LATENCY_WINDOW = 1000  # number of recent latency samples used for p95
-RATE_WINDOW_NS = 1_000_000_000  # throughput is measured over the last 1 second
 MAX_FLOWS = 32  # drop old flows so memory does not keep growing
 SAMPLE_LIMIT = 20_000  # per-packet (seq, latency) samples kept for the dashboard chart
 
@@ -33,49 +35,28 @@ class FlowStats:
         self.proto = proto
         self.peer = peer
         self.received = 0  # unique packets, excluding duplicates
-        self.duplicates = 0
-        self.reordered = 0
         self.max_seq = -1
-        self.bytes = 0
-        self.jitter_ns = 0.0
         self.last_recv_ns: int | None = None
         self._seen: set[int] = set()
         self._latency_sum_ns = 0
         self._recent_latency: deque[int] = deque(maxlen=LATENCY_WINDOW)
-        self._last_transit: int | None = None
-        self._rate_window: deque[tuple[int, int]] = deque()  # (receive time, byte count)
         self._samples: deque[tuple[int, float]] = deque(maxlen=SAMPLE_LIMIT)  # (seq, latency ms)
         self.sample_total = 0  # samples added so far (including ones pushed out of the deque)
 
-    def add(self, seq: int, send_ts_ns: int, recv_ts_ns: int, nbytes: int) -> None:
+    def add(self, seq: int, send_ts_ns: int, recv_ts_ns: int) -> None:
         if seq in self._seen:
-            # With UDP the network can duplicate a datagram so it arrives twice. For TCP the kernel filters these.
-            self.duplicates += 1
+            # With UDP the network can duplicate a datagram so it arrives twice (TCP's kernel filters these).
+            # Count it once, otherwise the loss rate would come out too low.
             return
         self._seen.add(seq)
-
-        if seq < self.max_seq:
-            # A smaller seq arrived after a larger one: reordering.
-            # UDP does not guarantee order, so this can happen. The packet fills a hole we had counted as "lost".
-            self.reordered += 1
-        else:
-            self.max_seq = seq
-
+        # UDP does not guarantee order: a late packet with a smaller seq fills a hole counted as "lost".
+        self.max_seq = max(self.max_seq, seq)
         self.received += 1
-        self.bytes += nbytes
         self.last_recv_ns = recv_ts_ns
 
         transit = recv_ts_ns - send_ts_ns  # one-way latency, since both ends use the same Mac's clock
         self._latency_sum_ns += transit
         self._recent_latency.append(transit)
-
-        # RFC 3550 (RTP) jitter: exponential average (1/16) of |D|, the latency difference of consecutive packets
-        if self._last_transit is not None:
-            d = abs(transit - self._last_transit)
-            self.jitter_ns += (d - self.jitter_ns) / 16
-        self._last_transit = transit
-
-        self._rate_window.append((recv_ts_ns, nbytes))
         self._samples.append((seq, round(transit / 1e6, 3)))
         self.sample_total += 1
 
@@ -99,26 +80,17 @@ class FlowStats:
         return self.expected - self.received
 
     def snapshot(self, now_ns: int) -> dict:
-        while self._rate_window and self._rate_window[0][0] < now_ns - RATE_WINDOW_NS:
-            self._rate_window.popleft()
-        window_bytes = sum(n for _, n in self._rate_window)
-
         return {
             "proto": PROTO_NAMES[self.proto],
-            "peer": self.flow_id if self.peer else None,
+            "peer": self.flow_id if self.peer else None,  # identifies the flow; not shown on screen
             "received": self.received,
             "expected": self.expected,
             "lost": self.lost,
             "loss_rate": self.lost / self.expected if self.expected else 0.0,
-            "duplicates": self.duplicates,
-            "reordered": self.reordered,
-            "max_seq": self.max_seq,
-            "bytes": self.bytes,
             "latency_avg_ms": _ms(self._latency_sum_ns / self.received) if self.received else None,
+            # p95 = the latency of the slowest 5% of packets (nearest rank over the last LATENCY_WINDOW)
             "latency_p95_ms": _ms(_percentile(self._recent_latency, 0.95)),
-            "jitter_ms": _ms(self.jitter_ns),
-            "pps": len(self._rate_window),
-            "mbps": window_bytes * 8 / 1e6,
+            # seconds since the last packet; server.py prints a console line only while packets arrive
             "idle_s": (now_ns - self.last_recv_ns) / 1e9 if self.last_recv_ns else None,
         }
 
@@ -141,7 +113,7 @@ class StatsHub:
                 flow = self._flows[key] = FlowStats(transport_proto, peer)
                 self._evict_old()
             self._latest[transport_proto] = key
-            flow.add(pkt.seq, pkt.send_ts_ns, recv_ts_ns, protocol.HEADER_SIZE + len(pkt.payload))
+            flow.add(pkt.seq, pkt.send_ts_ns, recv_ts_ns)
 
     def record_tcp_info(self, peer: tuple, info: dict) -> None:
         """Store TCP kernel counters sent by the sender over the control channel (cumulative, so the latest overwrites)."""

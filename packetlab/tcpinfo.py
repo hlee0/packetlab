@@ -30,23 +30,14 @@ class TcpInfoUnavailable(OSError):
 
 @dataclass(frozen=True)
 class TcpInfo:
+    """The kernel counters PacketLab uses. The structs hold many more (RTT, cwnd, ...), not read here."""
+
     state: int
-    # The name says retransmission timeout, but on macOS (measured 2026-11-23) it was always 0 once
-    # all data was ACKed. It looks like "the retransmit timer currently armed", so it is not shown
-    # on screen until we confirm what it means.
-    rto_ms: int
-    srtt_ms: int  # smoothed RTT estimate
-    rttvar_ms: int  # RTT variation. RTO = SRTT + 4 * RTTVAR
-    snd_cwnd: int  # congestion window (bytes): how much may be in flight without an ACK. Shrinks on loss
-    snd_ssthresh: int  # slow start threshold (bytes)
     snd_sbbytes: int  # bytes not yet ACKed by the peer (sent but unACKed + not sent yet)
-    tx_packets: int
+    tx_packets: int  # data segments sent, including retransmissions
     tx_bytes: int
     tx_retransmit_bytes: int
     tx_retransmit_packets: int  # ★ number of retransmitted segments
-    rx_packets: int
-    rx_bytes: int
-    rx_out_of_order_bytes: int  # bytes that arrived out of order (macOS only; 0 on Linux)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -74,18 +65,10 @@ def parse(raw: bytes) -> TcpInfo:
     v = _MAC.unpack_from(raw)
     return TcpInfo(
         state=v[0],
-        rto_ms=v[6],
-        snd_ssthresh=v[8],
-        snd_cwnd=v[9],
         snd_sbbytes=v[11],
-        srtt_ms=v[14],
-        rttvar_ms=v[15],
         tx_packets=v[17],
         tx_bytes=v[18],
         tx_retransmit_bytes=v[19],
-        rx_packets=v[20],
-        rx_bytes=v[21],
-        rx_out_of_order_bytes=v[22],
         tx_retransmit_packets=v[23],
     )
 
@@ -111,7 +94,7 @@ TCP_INFO = getattr(socket, "TCP_INFO", 11)
 
 
 def parse_linux(raw: bytes) -> TcpInfo:
-    """Parse Linux struct tcp_info. Times are in microseconds; cwnd/ssthresh are in segments."""
+    """Parse Linux struct tcp_info."""
     if len(raw) < LINUX_MIN_SIZE:
         raise ValueError(f"tcp_info must be at least {LINUX_MIN_SIZE} bytes (got {len(raw)})")
     # Older kernels return a shorter struct; the missing newer fields read as 0.
@@ -119,20 +102,12 @@ def parse_linux(raw: bytes) -> TcpInfo:
     mss = v[10]
     return TcpInfo(
         state=v[0],
-        rto_ms=v[8] // 1000,
-        srtt_ms=v[23] // 1000,
-        rttvar_ms=v[24] // 1000,
-        snd_cwnd=v[26] * mss,  # segments -> bytes, to match macOS
-        snd_ssthresh=v[25] * mss,
         # unacked segments + bytes still waiting in the send buffer; 0 means everything was ACKed
         snd_sbbytes=v[12] * mss + v[38],
         tx_packets=v[41],  # data_segs_out
         tx_bytes=v[48],
         tx_retransmit_bytes=v[49],
         tx_retransmit_packets=v[31],  # total_retrans
-        rx_packets=v[40],
-        rx_bytes=v[35],
-        rx_out_of_order_bytes=0,
     )
 
 

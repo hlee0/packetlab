@@ -101,6 +101,8 @@ Measured on macOS 14.2.1 (Apple Silicon). Each run sends 1,000 packets (100 B pa
 | 5% | 50 ms | 50 | 0 | 95 | 241.6 ms | 51.1 ms |
 | 10% | 50 ms | 102 | 0 | 171 | 358.4 ms | 51.1 ms |
 
+*p95 latency* = the latency of the slowest 5% of packets. An average hides a few very late packets; p95 shows them.
+
 ![Bar chart: UDP packets lost vs TCP segments retransmitted per condition](results/chart_lost_vs_retransmitted.svg)
 
 ![Bar chart: p95 latency of TCP vs UDP per condition](results/chart_p95_latency.svg)
@@ -135,12 +137,12 @@ Measured on macOS 14.2.1 (Apple Silicon). Each run sends 1,000 packets (100 B pa
 - **UDP** keeps message boundaries: one datagram is one packet.
 - **TCP** is a byte stream: one `send()` does not map to one `recv()`. The receiver reads exactly 18 header bytes, then exactly `payload_len` more (framing).
 
-**Statistics** per flow:
+**What the dashboard shows** for each protocol (kept deliberately small):
 
-- **Loss:** holes in the sequence numbers.
-- **Reordering and duplicates.**
-- **One-way latency:** sender and receiver share one clock, so receive time minus send time.
-- **p95** and **RFC 3550 jitter.**
+- **Loss rate:** holes in the sequence numbers, as the receiving application sees them.
+- **Retransmissions** (TCP only): read from the sender's kernel; UDP never resends.
+- **Latency, average and p95:** one-way latency per packet (sender and receiver share one clock, so receive time minus send time). p95 is the latency of the slowest 5% of packets.
+- **A per-packet latency chart**, where lost UDP packets and TCP's waiting packets are visible.
 
 **Retransmissions** happen in the *sender's* kernel, so the receiver cannot see them. The sender reads its own socket's counters every 200 ms and reports them over a separate UDP control channel. On macOS it uses `getsockopt(TCP_CONNECTION_INFO)`, on Linux `getsockopt(TCP_INFO)`. The control port is excluded from loss injection.
 
@@ -173,7 +175,7 @@ GitHub Actions runs the suite on Windows, macOS and Linux with Python 3.9 and 3.
 
 ### Limitations
 
-- All measurements use the loopback interface of one machine. A real network adds its own delay, jitter and loss patterns.
+- All measurements use the loopback interface of one machine. A real network adds its own delay and loss patterns.
 - Loss injection is scripted for macOS only.
 - The receiver cannot tell that the very last packets of a UDP stream were lost (nothing arrives after them). The experiment runner therefore computes UDP loss from the number actually sent.
 

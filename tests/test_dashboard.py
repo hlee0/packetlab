@@ -45,7 +45,7 @@ def test_samples_since_skips_evicted():
     f = FlowStats(p.PROTO_UDP, ("h", 1))
     f._samples = type(f._samples)(maxlen=3)
     for s in range(5):
-        f.add(s, 0, 1_000_000, 10)
+        f.add(s, 0, 1_000_000)
     assert f.sample_total == 5
     assert [x[0] for x in f.samples_since(0)] == [2, 3, 4]  # 0 and 1 were pushed out
     assert [x[0] for x in f.samples_since(4)] == [4]

@@ -148,9 +148,8 @@ async def send_tcp(
         if reporter:
             await reporter.stop()
             log.info(
-                "TCP retransmitted %d of %d segments sent (SRTT %d ms)",
+                "TCP retransmitted %d of %d segments sent",
                 reporter.last.tx_retransmit_packets, reporter.last.tx_packets,
-                reporter.last.srtt_ms,
             )
         # close() sends any data left in the buffer, then sends FIN to close the connection cleanly.
         writer.close()

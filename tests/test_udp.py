@@ -83,6 +83,5 @@ def test_send_both_feeds_stats_hub():
     snap = asyncio.run(run())
     for name in ("tcp", "udp"):
         s = snap[name]
-        assert (s["received"], s["lost"], s["duplicates"]) == (200, 0, 0)
+        assert (s["received"], s["lost"]) == (200, 0)
         assert s["latency_avg_ms"] is not None
-    assert snap["tcp"]["reordered"] == 0

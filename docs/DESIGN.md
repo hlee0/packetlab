@@ -53,12 +53,12 @@ The `struct` format is `"!HBBIQH"`: an 18-byte header in network byte order (big
 
 | Metric | TCP | UDP |
 |---|---|---|
-| packets received / throughput | yes | yes |
 | loss rate (seq holes) | always 0% (hidden by retransmission) | yes |
-| latency avg, p95, time series | yes (spikes on retransmission) | yes |
-| reordering | none (TCP guarantees order) | yes |
-| jitter (RFC 3550) | yes | yes |
-| **retransmitted packets (required)** | yes | n/a |
+| **retransmitted packets (required)** | yes | n/a (never resends) |
+| latency avg and p95 (the slowest 5% of packets) | yes (spikes on retransmission) | yes |
+| per-packet latency chart | yes | yes (gaps = lost packets) |
+
+**Simplified on 2026-11-28 (author's decision):** only the metrics above, which the author can explain, are computed and shown. Removed everywhere (dashboard, recorded results, README, code): throughput, reordering/duplicate counts, RFC 3550 jitter, the kernel's SRTT and congestion window, and the peer address. Duplicates are still filtered so they do not distort the loss rate.
 
 ### TCP retransmit counter (required feature)
 

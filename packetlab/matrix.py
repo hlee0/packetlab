@@ -44,8 +44,8 @@ DELAYS_MS = (0, 50)
 CSV_FIELDS = [
     "loss_pct", "delay_ms", "repeat",
     "tcp_received", "tcp_lost", "tcp_retransmits", "tcp_segments_sent", "tcp_retransmit_bytes",
-    "tcp_avg_ms", "tcp_p95_ms", "tcp_jitter_ms",
-    "udp_sent", "udp_received", "udp_lost", "udp_loss_pct", "udp_avg_ms", "udp_p95_ms", "udp_jitter_ms",
+    "tcp_avg_ms", "tcp_p95_ms",
+    "udp_sent", "udp_received", "udp_lost", "udp_loss_pct", "udp_avg_ms", "udp_p95_ms",
     "netstat_retransmitted", "elapsed_s",
 ]
 
@@ -167,11 +167,9 @@ def summarize(loss: float, delay: int, repeat: int, state: dict, stats: dict, ne
         "tcp_segments_sent": info.get("tx_packets"),
         "tcp_retransmit_bytes": info.get("tx_retransmit_bytes"),
         "tcp_avg_ms": r(tcp.get("latency_avg_ms")), "tcp_p95_ms": r(tcp.get("latency_p95_ms")),
-        "tcp_jitter_ms": r(tcp.get("jitter_ms")),
         "udp_sent": udp_sent, "udp_received": udp_received, "udp_lost": udp_lost,
         "udp_loss_pct": round(100 * udp_lost / udp_sent, 2) if udp_sent else None,
         "udp_avg_ms": r(udp.get("latency_avg_ms")), "udp_p95_ms": r(udp.get("latency_p95_ms")),
-        "udp_jitter_ms": r(udp.get("jitter_ms")),
         "netstat_retransmitted": netstat, "elapsed_s": state.get("elapsed_s"),
     }
 

@@ -33,13 +33,11 @@ def format_line(s: dict) -> str:
         return "-" if v is None else format(v, fmt)
     line = (
         f"{s['proto'].upper()} recv {s['received']:>6} | lost {s['lost']} ({s['loss_rate']:.1%}) "
-        f"| reordered {s['reordered']} | dup {s['duplicates']} "
-        f"| latency avg {f(s['latency_avg_ms'], '.2f')} p95 {f(s['latency_p95_ms'], '.2f')}ms "
-        f"| jitter {f(s['jitter_ms'], '.3f')}ms | {s['pps']} pps"
+        f"| latency avg {f(s['latency_avg_ms'], '.2f')} p95 {f(s['latency_p95_ms'], '.2f')}ms"
     )
     info = s.get("tcp_info")
     if info:
-        line += f" | retransmits {info['tx_retransmit_packets']} | cwnd {info['snd_cwnd']}B"
+        line += f" | retransmits {info['tx_retransmit_packets']}"
     return line
 
 
@@ -77,7 +75,7 @@ async def run(host: str, tcp_port: int, udp_port: int, control_port: int,
                 snap = hub.snapshot()
                 for name in ("tcp", "udp"):
                     s = snap[name]
-                    if s and s["pps"]:  # print only if something arrived in the last second
+                    if s and s["idle_s"] is not None and s["idle_s"] < 1:  # only while packets arrive
                         log.info(format_line(s))
     finally:
         stop_http()
