@@ -72,6 +72,10 @@ python3 -m packetlab                                  # then use the Live tab
 sudo scripts/netem_off.sh                             # always turn it off afterwards
 ```
 
+![Live tab with 5% loss and +20 ms delay injected: UDP lost 56 of 1000 packets, TCP lost none but retransmitted 80 segments, and TCP's p95 latency rose to 50.5 ms vs 21.0 ms for UDP](docs/images/dashboard-live-loss.png)
+
+*Live tab with loss injected (5% loss, +20 ms). UDP lost 56 packets. TCP delivered all 1,000 but retransmitted 80 segments; the big ramp at the start is a retransmission timeout, the short spikes are fast retransmissions.*
+
 To repeat every measurement below in one go (about 5 minutes; it turns loss injection off at the end, even on Ctrl+C):
 
 ```bash

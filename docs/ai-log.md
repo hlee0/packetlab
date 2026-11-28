@@ -351,3 +351,5 @@ For each step, a short record of **my request / what the AI did / what I learned
   4. Ubuntu 26.04 has no Python 3.9 → test 3.9 on ubuntu-22.04; updated actions to drop the Node 20 deprecation warning
 - Good news from the same run: the Linux `TCP_INFO` real-socket tests and the Windows end-to-end run passed on the first try
 - Second CI run: 5 of 6 jobs passed. Windows + Python 3.9 still failed: its default Proactor event loop delivered only the first UDP datagram → on Windows with Python < 3.10 only, PacketLab switches to the Selector event loop (`packetlab/__init__.py`)
+- Made the repository public; checked without login that the page, README, images, charts and ZIP download all load (HTTP 200)
+- I ran a live experiment with 5% loss / +20 ms myself (UDP lost 56, TCP 0 lost / 80 retransmits, p95 50.5 vs 21.0 ms); cropped my screenshot to the dashboard only (no browser tabs) and added it to the README as `docs/images/dashboard-live-loss.png`
