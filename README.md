@@ -23,7 +23,7 @@ PacketLab sends the same stream of numbered packets over TCP and UDP at the same
 Download the code (or use GitHub's **Code → Download ZIP** and unzip it), then open a terminal in that folder:
 
 ```bash
-git clone <this repository's URL>
+git clone https://github.com/hlee0/packetlab.git
 cd packetlab
 ```
 

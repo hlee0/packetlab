@@ -336,3 +336,11 @@ For each step, a short record of **my request / what the AI did / what I learned
 - A README is for someone who has never seen the project: put the result first, then the one command to run it
 - Git history keeps author emails; check them before making a repository public
 - Keeping a project in an iCloud-synced folder can make files temporarily unavailable
+
+## Step 10 — GitHub publication (2026-11-28)
+
+**My request**
+- Keep the commit email as is; created a private repository `hlee0/packetlab` on GitHub myself and gave the URL
+
+**What the AI did**
+- Put the real clone URL into the README, connected the remote, renamed the branch to `main`, pushed from my terminal (I handled any GitHub login myself)
