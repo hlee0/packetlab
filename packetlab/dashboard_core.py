@@ -16,12 +16,16 @@ from pathlib import Path
 
 from . import experiment, tcpinfo
 
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+ROOT_DIR = Path(__file__).resolve().parent.parent
+WEB_DIR = ROOT_DIR / "web"
+RESULTS_DIR = ROOT_DIR / "results"
 # URL -> file. Only this fixed list is served, so path tricks like "/../../etc/passwd" do not work.
 STATIC = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/index.html": ("index.html", "text/html; charset=utf-8"),
-    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/": (WEB_DIR / "index.html", "text/html; charset=utf-8"),
+    "/index.html": (WEB_DIR / "index.html", "text/html; charset=utf-8"),
+    "/app.js": (WEB_DIR / "app.js", "text/javascript; charset=utf-8"),
+    # measurements recorded on the author's Mac with real kernel loss injection (packetlab/matrix.py)
+    "/recorded.json": (RESULTS_DIR / "recorded.json", "application/json; charset=utf-8"),
 }
 SSE_PATH = "/events"
 SSE_INTERVAL_S = 0.25
@@ -72,15 +76,24 @@ class Dashboard:
         if path in STATIC:
             if method != "GET":
                 return json_response(405, {"error": "only GET is allowed"})
-            name, ctype = STATIC[path]
+            file, ctype = STATIC[path]
             try:
-                return Response(200, ctype, (WEB_DIR / name).read_bytes())
+                return Response(200, ctype, file.read_bytes())
             except FileNotFoundError:
-                return json_response(404, {"error": f"{name} not found"})
+                return json_response(404, {"error": f"{file.name} not found"})
         if path == "/api/stats":
             if method != "GET":
                 return json_response(405, {"error": "only GET is allowed"})
             return json_response(200, self.hub.snapshot())
+        if path == "/api/samples":
+            # all per-packet (seq, latency ms) samples of the latest flows; used by matrix.py
+            if method != "GET":
+                return json_response(405, {"error": "only GET is allowed"})
+            out = {}
+            for name in ("tcp", "udp"):
+                flow, _, points = self.hub.samples(name, None, 0)
+                out[name] = {"flow": flow, "points": points}
+            return json_response(200, out)
         if path == "/api/run" and self.runner is not None:
             if method == "GET":
                 return json_response(200, self.runner.status())

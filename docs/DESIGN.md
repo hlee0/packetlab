@@ -91,6 +91,8 @@ experiment.py       # "Start experiment" button: validates parameters + runs the
 | `/api/stats` | GET | current stats snapshot as JSON |
 | `/api/run` | GET / POST | experiment status / start an experiment (JSON body, 409 if one is running) |
 | `/api/stop` | POST | stop the running experiment (JSON content type, 409 if nothing is running) |
+| `/api/samples` | GET | all per-packet (seq, ms) samples of the latest flows (used by the matrix runner) |
+| `/recorded.json` | GET | `results/recorded.json`, shown in the "Recorded results" tab |
 | `/events` | GET | SSE: every 0.25 s, stats + new latency samples (seq, ms) + experiment status |
 
 - `POST /api/run` only accepts `Content-Type: application/json`. This stops other websites from secretly starting an experiment with a form (CSRF). For a JSON request the browser first sends a CORS check (preflight), which our server does not allow.
@@ -138,6 +140,20 @@ The user runs sudo in a terminal. The procedure is implemented as `scripts/netem
 4. Pass if `diff before after` is empty.
 5. Functional check: sending 1000 UDP packets with no loss injected must give 0% loss.
 6. Failure paths: if on fails midway, or off runs twice, the state must still return to the original without errors (idempotency).
+
+### Experiment matrix (milestone 6)
+
+`sudo python3 -m packetlab.matrix` (macOS) runs every condition, loss 0/1/5/10% × delay 0/50 ms, 3 runs each:
+
+1. `netem_on.sh` with the condition's loss/delay
+2. `POST /api/run` on the server (TCP and UDP side by side, 1000 packets at 100/s), wait until done
+3. read `/api/stats` and `/api/samples`; `netstat -s -p tcp` before/after as a cross-check
+4. `netem_off.sh` at the end, also on Ctrl+C or an error
+
+- Only loss injection runs as root. If no server is running, the runner starts `python -m packetlab` as the normal user (`sudo -u $SUDO_USER`), so the web server never runs as root; the result files are handed back to the user with `chown`.
+- The runner talks to the server with a small HTTP client written on a plain TCP socket (no HTTP library).
+- Outputs in `results/` (committed): `recorded.json` (also the data for the dashboard's **Recorded results** tab, so the real measurements can be viewed on any OS without admin rights), `matrix.csv`, `summary.md`, and SVG charts made by `packetlab/report.py` (standard library only).
+- `--dry-run` skips loss injection and netstat, so the pipeline is testable on any OS (`tests/test_matrix.py`).
 
 ### Alternatives
 

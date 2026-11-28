@@ -5,27 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PacketLab</title>
 <style>
+  /* --tcp / --udp: categorical slots 1 and 2 of the validated reference palette, light and dark steps */
   :root {
     --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #667080; --line: #e2e5ea;
-    --tcp: #2563eb; --udp: #ea580c; --good: #15803d; --bad: #b91c1c;
+    --tcp: #2a78d6; --udp: #eb6834; --good: #15803d; --bad: #b91c1c;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #111418; --card: #1a1e24; --text: #e8eaed; --muted: #9aa3ad; --line: #2c323a;
-      --tcp: #60a5fa; --udp: #fb923c; --good: #4ade80; --bad: #f87171;
+      --tcp: #3987e5; --udp: #d95926; --good: #4ade80; --bad: #f87171;
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }  /* otherwise .grid { display: grid } would win */
   body { margin: 0; background: var(--bg); color: var(--text);
-         font: 14px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; }
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
   main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
   header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   h1 { font-size: 22px; margin: 0; }
+  a { color: var(--tcp); }
   #conn { font-size: 12px; color: var(--muted); }
   #conn.ok::before { content: "● "; color: var(--good); }
   #conn.bad::before { content: "● "; color: var(--bad); }
-  #headline { font-size: 17px; margin: 8px 0 16px; min-height: 1.5em; }
+  .tabs { display: flex; gap: 4px; margin: 14px 0 4px; border-bottom: 1px solid var(--line); }
+  .tab { background: none; color: var(--muted); border-radius: 6px 6px 0 0; padding: 8px 14px;
+         border-bottom: 2px solid transparent; font-weight: 600; }
+  .tab.active { color: var(--text); border-bottom-color: var(--tcp); }
+  #headline, #rec-headline { font-size: 17px; margin: 12px 0 16px; min-height: 1.5em; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .stack { margin-bottom: 12px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
   @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
   .card h2 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
@@ -39,12 +47,19 @@
   .big .sub { font-size: 12px; color: var(--muted); }
   .highlight { outline: 2px solid var(--tcp); }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  td { padding: 3px 0; border-top: 1px solid var(--line); }
+  td, th { padding: 4px 0; border-top: 1px solid var(--line); }
   td:last-child { text-align: right; }
-  .chart-card { margin-bottom: 12px; }
+  .data th { text-align: right; font-size: 12px; color: var(--muted); font-weight: 600; padding: 4px 6px; border-top: 0; }
+  .data td { text-align: right; padding: 4px 6px; }
+  .data th:first-child, .data td:first-child { text-align: left; }
+  .data tr.selected td { background: var(--bg); font-weight: 600; }
+  .table-scroll { overflow-x: auto; }
+  .chart-card { margin-bottom: 12px; position: relative; }
   .chart-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
   .legend span { margin-left: 12px; } .legend .dot { margin-right: 4px; }
   canvas { width: 100%; height: 320px; display: block; }
+  .tooltip { position: absolute; pointer-events: none; background: var(--text); color: var(--card);
+             font-size: 12px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; display: none; }
   form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
   label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
   input, select { font: inherit; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px;
@@ -54,6 +69,9 @@
            background: var(--tcp); color: #fff; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   button.secondary { background: var(--bad); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { background: var(--bg); color: var(--text); border: 1px solid var(--line); padding: 5px 12px; font-weight: 500; }
+  .chip.active { background: var(--tcp); color: #fff; border-color: var(--tcp); }
   #run-status { font-size: 13px; color: var(--muted); margin-top: 8px; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
   code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
@@ -66,54 +84,109 @@
     <span>TCP vs UDP, side by side in real time</span>
     <span id="conn" class="bad">Connecting…</span>
   </header>
-  <p id="headline">Start an experiment to see a summary here.</p>
+  <nav class="tabs">
+    <button class="tab active" data-view="live" type="button">Live</button>
+    <button class="tab" data-view="recorded" type="button">Recorded results</button>
+  </nav>
 
-  <section class="card" style="margin-bottom:12px">
-    <form id="run-form">
-      <label>Protocol
-        <select name="proto">
-          <option value="both">TCP + UDP together</option>
-          <option value="tcp">TCP only</option>
-          <option value="udp">UDP only</option>
-        </select>
-      </label>
-      <label>Packets <input name="count" type="number" min="1" max="100000" value="1000"></label>
-      <label>Packets/sec <input name="rate" type="number" min="0" max="10000" value="100"></label>
-      <label>Payload (B) <input name="size" type="number" min="0" max="1182" value="100"></label>
-      <button id="run-btn" type="submit">Start experiment</button>
-      <button id="stop-btn" class="secondary" type="button" disabled>Stop</button>
-    </form>
-    <div id="run-status"></div>
-    <div class="hint">On localhost nothing is lost, so TCP and UDP look the same until loss is injected. Loss injection needs admin rights (macOS: <code>sudo scripts/netem_on.sh --loss 0.05 --delay 20</code>, off with <code>sudo scripts/netem_off.sh</code>); see the README.</div>
-  </section>
+  <!-- ===== Live: experiments on this machine ===== -->
+  <div id="view-live">
+    <p id="headline">Start an experiment to see a summary here.</p>
 
-  <div class="grid">
-    <section class="card tcp">
-      <h2><span class="dot"></span>TCP <span class="peer" id="tcp-peer"></span></h2>
-      <div class="big">
-        <div><div class="label">Loss rate (receiver)</div><div class="value" id="tcp-loss">–</div><div class="sub" id="tcp-loss-sub"></div></div>
-        <div class="highlight"><div class="label">Retransmitted segments</div><div class="value" id="tcp-retx">–</div><div class="sub" id="tcp-retx-sub">Losses TCP hid by resending</div></div>
-      </div>
-      <table id="tcp-table"></table>
+    <section class="card stack">
+      <form id="run-form">
+        <label>Protocol
+          <select name="proto">
+            <option value="both">TCP + UDP together</option>
+            <option value="tcp">TCP only</option>
+            <option value="udp">UDP only</option>
+          </select>
+        </label>
+        <label>Packets <input name="count" type="number" min="1" max="100000" value="1000"></label>
+        <label>Packets/sec <input name="rate" type="number" min="0" max="10000" value="100"></label>
+        <label>Payload (B) <input name="size" type="number" min="0" max="1182" value="100"></label>
+        <button id="run-btn" type="submit">Start experiment</button>
+        <button id="stop-btn" class="secondary" type="button" disabled>Stop</button>
+      </form>
+      <div id="run-status"></div>
+      <div class="hint">On localhost nothing is lost, so TCP and UDP look the same until loss is injected,
+        which needs admin rights (macOS: <code>sudo scripts/netem_on.sh --loss 0.05 --delay 20</code>,
+        off with <code>sudo scripts/netem_off.sh</code>). To see runs with real packet loss without admin rights,
+        open <a href="#recorded">Recorded results</a>.</div>
     </section>
-    <section class="card udp">
-      <h2><span class="dot"></span>UDP <span class="peer" id="udp-peer"></span></h2>
-      <div class="big">
-        <div><div class="label">Loss rate</div><div class="value" id="udp-loss">–</div><div class="sub" id="udp-loss-sub"></div></div>
-        <div><div class="label">Reordered / duplicates</div><div class="value" id="udp-reorder">–</div><div class="sub">UDP does not fix order or duplicates</div></div>
+
+    <div class="grid">
+      <section class="card tcp">
+        <h2><span class="dot"></span>TCP <span class="peer" id="tcp-peer"></span></h2>
+        <div class="big">
+          <div><div class="label">Loss rate (receiver)</div><div class="value" id="tcp-loss">–</div><div class="sub" id="tcp-loss-sub"></div></div>
+          <div class="highlight"><div class="label">Retransmitted segments</div><div class="value" id="tcp-retx">–</div><div class="sub" id="tcp-retx-sub">Losses TCP hid by resending</div></div>
+        </div>
+        <table id="tcp-table"></table>
+      </section>
+      <section class="card udp">
+        <h2><span class="dot"></span>UDP <span class="peer" id="udp-peer"></span></h2>
+        <div class="big">
+          <div><div class="label">Loss rate</div><div class="value" id="udp-loss">–</div><div class="sub" id="udp-loss-sub"></div></div>
+          <div><div class="label">Reordered / duplicates</div><div class="value" id="udp-reorder">–</div><div class="sub">UDP does not fix order or duplicates</div></div>
+        </div>
+        <table id="udp-table"></table>
+      </section>
+    </div>
+
+    <section class="card chart-card">
+      <div class="chart-head">
+        <strong>One-way latency per packet (x: seq, y: ms)</strong>
+        <span class="legend"><span><span class="dot" style="background:var(--tcp)"></span>TCP</span><span><span class="dot" style="background:var(--udp)"></span>UDP</span></span>
       </div>
-      <table id="udp-table"></table>
+      <canvas id="chart"></canvas>
+      <div class="tooltip"></div>
+      <div class="hint">A missing UDP dot = a lost packet. A rising TCP spike = packets held back while waiting for a retransmission (head-of-line blocking).</div>
     </section>
   </div>
 
-  <section class="card chart-card">
-    <div class="chart-head">
-      <strong>One-way latency per packet (x: seq, y: ms)</strong>
-      <span class="legend"><span><span class="dot" style="background:var(--tcp)"></span>TCP</span><span><span class="dot" style="background:var(--udp)"></span>UDP</span></span>
+  <!-- ===== Recorded: measurements with real kernel loss injection ===== -->
+  <div id="view-recorded" hidden>
+    <p id="rec-headline"></p>
+    <section class="card stack">
+      <div id="rec-meta" class="hint" style="margin-top:0">Loading…</div>
+      <div id="rec-chips" class="chips" role="group" aria-label="Condition"></div>
+    </section>
+
+    <div class="grid" id="rec-cards" hidden>
+      <section class="card tcp">
+        <h2><span class="dot"></span>TCP</h2>
+        <div class="big">
+          <div><div class="label">Lost (as the app saw it)</div><div class="value" id="rec-tcp-lost">–</div><div class="sub">every loss was repaired</div></div>
+          <div class="highlight"><div class="label">Retransmitted segments</div><div class="value" id="rec-tcp-retx">–</div><div class="sub" id="rec-tcp-retx-sub"></div></div>
+        </div>
+        <table id="rec-tcp-table"></table>
+      </section>
+      <section class="card udp">
+        <h2><span class="dot"></span>UDP</h2>
+        <div class="big">
+          <div><div class="label">Lost</div><div class="value" id="rec-udp-lost">–</div><div class="sub" id="rec-udp-lost-sub"></div></div>
+          <div><div class="label">Retransmitted</div><div class="value">0</div><div class="sub">UDP never resends</div></div>
+        </div>
+        <table id="rec-udp-table"></table>
+      </section>
     </div>
-    <canvas id="chart"></canvas>
-    <div class="hint">A missing UDP dot = a lost packet. A rising TCP spike = packets held back while waiting for a retransmission (head-of-line blocking).</div>
-  </section>
+
+    <section class="card chart-card" id="rec-chart-card" hidden>
+      <div class="chart-head">
+        <strong id="rec-chart-title">One-way latency per packet</strong>
+        <span class="legend"><span><span class="dot" style="background:var(--tcp)"></span>TCP</span><span><span class="dot" style="background:var(--udp)"></span>UDP</span></span>
+      </div>
+      <canvas id="rec-chart"></canvas>
+      <div class="tooltip"></div>
+      <div class="hint">One recorded run. A missing UDP dot = a lost packet. The TCP spikes are packets queued behind a lost segment until its retransmission arrived (head-of-line blocking).</div>
+    </section>
+
+    <section class="card" id="rec-table-card" hidden>
+      <h2>All conditions <span class="peer">(means over repeated runs)</span></h2>
+      <div class="table-scroll"><table class="data" id="rec-table"></table></div>
+    </section>
+  </div>
 </main>
 <script src="/app.js"></script>
 </body>

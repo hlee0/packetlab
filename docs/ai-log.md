@@ -257,3 +257,26 @@ For each step, a short record of **my request / what the AI did / what I learned
 - Each OS exposes TCP internals differently (macOS `TCP_CONNECTION_INFO`, Linux `TCP_INFO`, Windows nothing in the standard library), but the retransmit counter exists in all the kernels
 - Errors raised inside a background task are easy to miss; check preconditions before starting the task
 - Cancelling an asyncio task still runs `finally` blocks, so a stopped TCP sender still sends FIN instead of leaving the connection hanging
+
+## Step 7 — Experiment matrix + Recorded results view (2026-11-28)
+
+**My request**
+- "Start now" (the 11/29 plan: experiments and the Recorded results view)
+
+**What the AI did**
+- `packetlab/matrix.py`: one command (`sudo python3 -m packetlab.matrix`) runs loss 0/1/5/10% × delay 0/50 ms, 3 runs each
+  - only loss injection runs as root; the web server is started as the normal user if it is not running
+  - always runs `netem_off.sh` at the end, also on Ctrl+C or an error
+  - talks to the server with a small HTTP client on a plain socket; netstat before/after as a cross-check
+  - checks that the running server is new enough (has `/api/samples`)
+- `packetlab/report.py`: `summary.md` table and three SVG charts (UDP lost vs TCP retransmitted, p95 latency, per-packet latency), standard library only, light and dark colors from a validated palette
+- Dashboard: "Live" / "Recorded results" tabs; the recorded view has condition buttons, cards, the latency chart, and a table of all conditions; hover tooltip on the charts; validated TCP/UDP colors
+- Fixed two layout bugs found while checking in the browser: a duplicated `</style>` tag, and `display: grid` overriding the `hidden` attribute
+- `/api/samples` endpoint; `/recorded.json` served from `results/`
+- 90 tests pass (dry-run pipeline, netstat parser, report without counters); checked with Python 3.9 too
+- Charts and the recorded view were checked with synthetic data only; that data was deleted. The real results come from my sudo run
+
+**What I learned (draft)**
+- Running only the part that needs root as root (least privilege): the web server never runs as root
+- netstat changes "packet"/"packets" with the number, so text output must be normalized before comparing
+- A `finally` block is the right place to restore system state (pf) whatever happens
