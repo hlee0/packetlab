@@ -25,6 +25,9 @@ class FakeRunner:
         self.started.append(params)
         return True
 
+    def request_stop(self):
+        return bool(self.started)
+
     def status(self):
         return {"state": "running" if self.started else "idle"}
 
@@ -93,6 +96,22 @@ def test_run_endpoint_validation():
     assert r.status == 202
     assert runner.started == [{"proto": "udp", "count": 10, "rate": 100, "size": 100}]
     assert dash.handle("POST", "/api/run", JSON, body).status == 409  # already running
+
+
+def test_stop_endpoint():
+    runner = FakeRunner()
+    dash = Dashboard(StatsHub(), runner)
+    assert dash.handle("POST", "/api/stop", JSON, b"{}").status == 409  # nothing running
+    runner.started.append({})
+    assert dash.handle("POST", "/api/stop", {"content-type": "text/plain"}, b"").status == 415
+    assert dash.handle("GET", "/api/stop", {}, b"").status == 405
+    assert dash.handle("POST", "/api/stop", JSON, b"{}").status == 200
+
+
+def test_sse_message_carries_platform_info():
+    raw = Dashboard(StatsHub()).open_stream().next_message()
+    plat = json.loads(raw[6:])["platform"]
+    assert isinstance(plat["os"], str) and isinstance(plat["tcp_info"], bool)
 
 
 @pytest.mark.parametrize("bad", [
@@ -224,6 +243,34 @@ def test_experiment_runner_sends_real_packets():
     assert status["state"] == "done", status
     assert status["result"] == {"tcp_sent": 50, "udp_sent": 50}
     assert snap["tcp"]["received"] == 50 and snap["udp"]["received"] == 50
+
+
+def test_experiment_runner_stop():
+    async def run():
+        hub = StatsHub()
+        tcp = await start_tcp_server(lambda pkt, t, peer: hub.record(p.PROTO_TCP, pkt, t, peer), port=0)
+        udp, _ = await start_udp_server(lambda pkt, t, peer: hub.record(p.PROTO_UDP, pkt, t, peer), port=0)
+        runner = experiment.ExperimentRunner(
+            asyncio.get_running_loop(), "127.0.0.1",
+            tcp.sockets[0].getsockname()[1], udp.get_extra_info("sockname")[1], 0)
+        try:
+            assert not runner.request_stop()  # nothing running yet
+            runner.request_start(experiment.parse_params({"count": 10_000, "rate": 100}))
+            await asyncio.sleep(0.3)
+            assert runner.request_stop()
+            deadline = time.monotonic() + 5
+            while runner.status()["state"] == "running" and time.monotonic() < deadline:
+                await asyncio.sleep(0.02)
+            await asyncio.sleep(0.1)
+            return runner.status(), hub.snapshot()
+        finally:
+            udp.close()
+            tcp.close()
+            await tcp.wait_closed()
+
+    status, snap = asyncio.run(run())
+    assert status["state"] == "stopped", status
+    assert 0 < snap["tcp"]["received"] < 10_000  # stopped early, and the TCP connection closed cleanly
 
 
 def test_experiment_runner_reports_connection_refused():

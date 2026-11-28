@@ -234,3 +234,26 @@ For each step, a short record of **my request / what the AI did / what I learned
 
 **What I learned (draft)**
 - Keeping user-facing text and comments in one language from the start avoids a large translation pass later
+
+## Step 6 — Cross-platform one-command run (2026-11-28)
+
+**My request**
+- Professor's announcement: submit a GitHub link + screenshots; the professor downloads and runs it (OS unknown, maybe Windows); no presentation
+- New priorities: (1) cross-platform one-command run, (2) README, (3) Docker mode if possible. Show the plan first; I push to GitHub myself after checking
+
+**What the AI did**
+- Pointed out a problem first: without loss injection (admin rights), TCP and UDP look identical on the professor's machine → planned a "Recorded results" view for the Mac measurements (11/29)
+- `python -m packetlab` (`packetlab/__main__.py`): starts server + dashboard and opens the browser; clear message for Python < 3.9 or a port already in use
+- `tcpinfo.py`: macOS `TCP_CONNECTION_INFO`, Linux `TCP_INFO` (real retransmit counter), Windows → `TcpInfoUnavailable`; the dashboard shows "N/A"
+- Fixed a hidden bug: on an unsupported OS the counter error would have happened inside a background task where nobody saw it; now it fails up front and reporting is switched off
+- Stop button (`POST /api/stop`): cancels the experiment; the TCP side still closes cleanly with FIN
+- `tests/test_cli.py`: runs `python -m packetlab` for real and drives an experiment over HTTP (raw and stdlib)
+- `.github/workflows/tests.yml`: tests on Windows/macOS/Linux × Python 3.9/3.13 (runs after push)
+- 87 tests pass; end-to-end also checked with this Mac's Python 3.9.6 and 3.10.2; Stop checked in the browser
+- Recorded the 11/27 decision: the raw HTTP implementation stays the default
+
+**What I learned (draft)**
+- "Works on my machine" is not enough when someone else runs it: different OS, different Python version (macOS ships 3.9)
+- Each OS exposes TCP internals differently (macOS `TCP_CONNECTION_INFO`, Linux `TCP_INFO`, Windows nothing in the standard library), but the retransmit counter exists in all the kernels
+- Errors raised inside a background task are easy to miss; check preconditions before starting the task
+- Cancelling an asyncio task still runs `finally` blocks, so a stopped TCP sender still sends FIN instead of leaving the connection hanging

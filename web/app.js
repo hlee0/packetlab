@@ -3,6 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const series = { tcp: [], udp: [] };  // list of [seq, latency ms]
 let lastStats = null;
+let platform = { os: "", tcp_info: true };  // sent by the server: can this OS read TCP counters?
 let drawPending = false;
 
 const fmt = (v, digits = 1, unit = "") => (v === null || v === undefined ? "–" : v.toFixed(digits) + unit);
@@ -21,6 +22,7 @@ es.onmessage = (ev) => {
     for (const p of s.points) series[name].push(p);
   }
   lastStats = msg.stats;
+  if (msg.platform) platform = msg.platform;
   renderStats(msg.stats);
   renderRun(msg.run);
   if (!drawPending) { drawPending = true; requestAnimationFrame(() => { drawPending = false; drawChart(); }); }
@@ -38,17 +40,19 @@ function renderStats(st) {
     $("tcp-peer").textContent = t.peer;
     $("tcp-loss").textContent = pct(t.loss_rate);
     $("tcp-loss-sub").textContent = `received ${t.received} / expected ${t.expected}`;
-    $("tcp-retx").textContent = info ? info.tx_retransmit_packets : "–";
+    $("tcp-retx").textContent = info ? info.tx_retransmit_packets : platform.tcp_info ? "–" : "N/A";
     $("tcp-retx-sub").textContent = info
       ? `${info.tx_packets ? (info.tx_retransmit_packets / info.tx_packets * 100).toFixed(1) : 0}% of ${info.tx_packets} segments sent`
-      : "No retransmit counter reported";
+      : platform.tcp_info
+        ? "No retransmit counter reported"
+        : `Not available on ${platform.os} (works on macOS and Linux)`;
     rows($("tcp-table"), [
       ["Avg latency", fmt(t.latency_avg_ms, 2, " ms")],
       ["p95 latency", fmt(t.latency_p95_ms, 2, " ms")],
       ["Jitter (RFC 3550)", fmt(t.jitter_ms, 3, " ms")],
       ["Throughput", `${t.pps} pps · ${fmt(t.mbps, 3, " Mbps")}`],
-      ["SRTT (kernel RTT estimate)", info ? info.srtt_ms + " ms" : "–"],
-      ["Congestion window (cwnd)", info ? info.snd_cwnd.toLocaleString("en-US") + " B" : "–"],
+      ["SRTT (kernel RTT estimate)", info ? info.srtt_ms + " ms" : platform.tcp_info ? "–" : "N/A"],
+      ["Congestion window (cwnd)", info ? info.snd_cwnd.toLocaleString("en-US") + " B" : platform.tcp_info ? "–" : "N/A"],
     ]);
   }
   if (u) {
@@ -72,20 +76,26 @@ function renderStats(st) {
       `UDP lost ${pct(u.loss_rate)}. TCP lost ${pct(t.loss_rate)}, but retransmitted ` +
       `${t.tcp_info.tx_retransmit_packets} segments to get there ` +
       `(p95 latency: TCP ${fmt(t.latency_p95_ms)} ms vs UDP ${fmt(u.latency_p95_ms)} ms).`;
+  } else if (t && u && !platform.tcp_info) {
+    // e.g. Windows: no retransmit counter, but loss and latency still compare
+    $("headline").textContent =
+      `UDP lost ${pct(u.loss_rate)}, TCP lost ${pct(t.loss_rate)} ` +
+      `(p95 latency: TCP ${fmt(t.latency_p95_ms)} ms vs UDP ${fmt(u.latency_p95_ms)} ms).`;
   }
 }
 
 // --- start experiment button -----------------------------------------------------------
 function renderRun(run) {
   if (!run) return;
-  const btn = $("run-btn");
-  btn.disabled = run.state === "running";
+  $("run-btn").disabled = run.state === "running";
+  $("stop-btn").disabled = run.state !== "running";
   const p = run.params;
   const desc = p ? `${p.proto.toUpperCase()}, ${p.count} packets at ${p.rate}/s, payload ${p.size} B` : "";
   const text = {
     idle: "",
     running: `Running: ${desc}`,
     done: `Done: ${desc} (${run.elapsed_s} s)`,
+    stopped: `Stopped: ${desc} (after ${run.elapsed_s} s)`,
     error: `Failed: ${run.error}`,
   }[run.state];
   $("run-status").textContent = text || "";
@@ -110,6 +120,20 @@ $("run-form").addEventListener("submit", async (e) => {
     if (!res.ok) $("run-status").textContent = "Could not start: " + (await res.json()).error;
   } catch (err) {
     $("run-status").textContent = "Could not start: " + err;
+  }
+});
+
+$("stop-btn").addEventListener("click", async () => {
+  $("stop-btn").disabled = true;
+  try {
+    const res = await fetch("/api/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },  // required, see /api/run (CSRF)
+      body: "{}",
+    });
+    if (!res.ok) $("run-status").textContent = "Could not stop: " + (await res.json()).error;
+  } catch (err) {
+    $("run-status").textContent = "Could not stop: " + err;
   }
 });
 

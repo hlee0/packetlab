@@ -63,6 +63,9 @@ class TcpInfoReporter:
         self._task: asyncio.Task | None = None
 
     async def start(self) -> None:
+        # Read once up front so an unsupported OS fails here (TcpInfoUnavailable),
+        # not later inside the background task where nobody would see the error.
+        self.last = tcpinfo.read(self.sock)
         loop = asyncio.get_running_loop()
         self._transport, _ = await loop.create_datagram_endpoint(
             asyncio.DatagramProtocol, remote_addr=self.control_addr
@@ -120,11 +123,11 @@ async def send_tcp(
     """
     _, writer = await connect_tcp(host, port)
     reporter = None
-    if control_addr:
+    if control_addr and tcpinfo.SUPPORTED:
         try:
             reporter = TcpInfoReporter(writer.get_extra_info("socket"), control_addr)
             await reporter.start()
-        except OSError as e:  # TCP_CONNECTION_INFO is only available on macOS
+        except OSError as e:  # e.g. the kernel refused the request
             log.warning("Cannot read TCP retransmit counter, reporting disabled: %s", e)
             reporter = None
     sent = 0

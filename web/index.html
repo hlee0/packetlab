@@ -53,6 +53,7 @@
   button { font: inherit; font-weight: 600; padding: 7px 18px; border: 0; border-radius: 6px;
            background: var(--tcp); color: #fff; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
+  button.secondary { background: var(--bad); }
   #run-status { font-size: 13px; color: var(--muted); margin-top: 8px; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
   code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
@@ -80,9 +81,10 @@
       <label>Packets/sec <input name="rate" type="number" min="0" max="10000" value="100"></label>
       <label>Payload (B) <input name="size" type="number" min="0" max="1182" value="100"></label>
       <button id="run-btn" type="submit">Start experiment</button>
+      <button id="stop-btn" class="secondary" type="button" disabled>Stop</button>
     </form>
     <div id="run-status"></div>
-    <div class="hint">Inject loss/delay from a terminal: <code>sudo scripts/netem_on.sh --loss 0.05 --delay 20</code> → turn off with <code>sudo scripts/netem_off.sh</code></div>
+    <div class="hint">On localhost nothing is lost, so TCP and UDP look the same until loss is injected. Loss injection needs admin rights (macOS: <code>sudo scripts/netem_on.sh --loss 0.05 --delay 20</code>, off with <code>sudo scripts/netem_off.sh</code>); see the README.</div>
   </section>
 
   <div class="grid">

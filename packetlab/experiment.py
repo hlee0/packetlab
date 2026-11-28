@@ -80,6 +80,21 @@ class ExperimentRunner:
         self._loop.call_soon_threadsafe(self._spawn, params)
         return True
 
+    def request_stop(self) -> bool:
+        """Stop the running experiment and return True. Returns False if nothing is running."""
+        with self._lock:
+            if self._state["state"] != "running":
+                return False
+        # Calls queued with call_soon_threadsafe run in order, so _spawn has already created the task.
+        self._loop.call_soon_threadsafe(self._cancel)
+        return True
+
+    def _cancel(self) -> None:
+        if self._task and not self._task.done():
+            # Cancelling runs the senders' `finally` blocks: the TCP side still sends FIN to close
+            # the connection cleanly, and the UDP socket is closed.
+            self._task.cancel()
+
     def _spawn(self, params: dict) -> None:
         self._task = self._loop.create_task(self._run(params))
 
@@ -87,6 +102,7 @@ class ExperimentRunner:
         t0 = time.monotonic()
         result: dict = {}
         error = None
+        stopped = False
         try:
             common = (p["count"], p["rate"], p["size"])
             if p["proto"] in ("tcp", "both"):
@@ -100,6 +116,8 @@ class ExperimentRunner:
                 result["tcp_sent"], result["udp_sent"] = await asyncio.gather(
                     tcp_job, sender.send_udp(self._host, self._udp_port, *common)
                 )
+        except asyncio.CancelledError:  # the Stop button
+            stopped = True
         except OSError as e:  # connection refused, etc.
             error = f"{type(e).__name__}: {e}"
         except Exception as e:  # a failed button experiment must not kill the whole server
@@ -108,7 +126,7 @@ class ExperimentRunner:
         with self._lock:
             self._state = {
                 **self._state,
-                "state": "error" if error else "done",
+                "state": "error" if error else "stopped" if stopped else "done",
                 "elapsed_s": round(time.monotonic() - t0, 2),
                 "result": result,
                 "error": error,

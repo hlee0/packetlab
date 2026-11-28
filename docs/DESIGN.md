@@ -6,7 +6,11 @@ Send the same packet flow over TCP and UDP at the same time, inject loss/delay, 
 
 ## 1. Structure and ports
 
-Every process runs on one Mac (localhost).
+Everything runs on one machine (localhost). Submission is a GitHub link that the professor downloads and runs on an unknown OS (announced 2026-11-28), so:
+
+- **One command on Windows, macOS and Linux:** `python -m packetlab` starts the server and dashboard and opens the browser. Python 3.9+ (3.9 is what macOS ships), standard library only, no `.sh` needed.
+- OS-specific features degrade gracefully: the TCP retransmit counter shows "N/A" where the OS gives no way to read it.
+- Tested on all three OSes by GitHub Actions (`.github/workflows/tests.yml`), including an end-to-end run of `python -m packetlab` (`tests/test_cli.py`).
 
 ```
 sender.py ──TCP :9001──▶ ┌ server.py (one asyncio loop) ┐ ──HTTP/SSE :8080──▶ browser dashboard
@@ -60,9 +64,10 @@ The `struct` format is `"!HBBIQH"`: an 18-byte header in network byte order (big
 
 Checked on 2026-11-18 on this Mac (Darwin 23): running `netstat -s -p tcp` without sudo prints 0 for every counter. So there are two sources.
 
-1. **Primary source: per-socket `getsockopt(IPPROTO_TCP, TCP_CONNECTION_INFO)`**
-   - Needs no sudo and gives exact values for our one TCP connection only.
-   - Reads the `tcpi_txretransmitpackets` field. The 112-byte struct is parsed with `"=4B13I7Q"`; confirmed working on this Mac.
+1. **Primary source: per-socket kernel counters (no sudo, exact values for our one connection)**
+   - macOS: `getsockopt(IPPROTO_TCP, TCP_CONNECTION_INFO)`, field `tcpi_txretransmitpackets`. The 112-byte struct is parsed with `"=4B13I7Q"`; confirmed working on this Mac.
+   - Linux: `getsockopt(IPPROTO_TCP, TCP_INFO)`, field `tcpi_total_retrans` (216-byte struct `"=8B24I4Q6I4Q2I2Q"`). Verified in CI.
+   - Windows: not readable from the Python standard library → the dashboard shows "N/A".
    - The sender reports this value to the server over 9003/udp, and the server shows it on the dashboard.
 2. **Cross-check: difference in "data packets retransmitted" from `sudo netstat -s -p tcp` before and after an experiment**
    - Measured by the experiment script and put in the report table.
@@ -85,6 +90,7 @@ experiment.py       # "Start experiment" button: validates parameters + runs the
 | `/` , `/app.js` | GET | static files (`web/`, fixed list only) |
 | `/api/stats` | GET | current stats snapshot as JSON |
 | `/api/run` | GET / POST | experiment status / start an experiment (JSON body, 409 if one is running) |
+| `/api/stop` | POST | stop the running experiment (JSON content type, 409 if nothing is running) |
 | `/events` | GET | SSE: every 0.25 s, stats + new latency samples (seq, ms) + experiment status |
 
 - `POST /api/run` only accepts `Content-Type: application/json`. This stops other websites from secretly starting an experiment with a form (CSRF). For a JSON request the browser first sends a CORS check (preflight), which our server does not allow.
@@ -92,6 +98,7 @@ experiment.py       # "Start experiment" button: validates parameters + runs the
 
 - `snapshot()` in stats takes the lock and returns a copy of the dict, so reading from the fallback thread is safe.
 - **Switch criterion:** if SSE updates with the raw implementation are not stable by the evening of 11/27, switch to stdlib. This exception applies to the dashboard only; the TCP/UDP data path keeps using socket/asyncio.
+- **Decision (11/28):** raw stays the default. It ran stably in every browser test, and the end-to-end test passes with both `--http raw` and `--http stdlib`.
 
 ## 5. Loss/delay injection (macOS)
 
@@ -148,6 +155,18 @@ docs/        DESIGN.md ai-log.md
 ```
 
 ## 7. Milestones (2026-11-18 to 12-01)
+
+Re-planned on 11/28 after the submission announcement (GitHub link + screenshots, the professor runs it themself, no presentation):
+
+| Date | Work |
+|---|---|
+| 11/28 | **Required 1:** cross-platform one-command run, Stop button, OS-dependent tcpinfo, CI on 3 OSes |
+| 11/29 | Experiments (milestone 6): one-command matrix runner on the Mac (sudo once), CSV + SVG chart, **"Recorded results" view** so the real measurements can be seen on any OS without admin rights |
+| 11/30 | **Required 2:** README (screenshots, how to run per OS, requirements, results table and chart, why loss injection is needed) + privacy check |
+| 12/01 | User confirms → GitHub repo (private first, CI on 3 OSes) → public → submit |
+| if time | **Optional 3:** Docker mode (`docker compose up`, tc netem in the container, slider in the web UI, host settings untouched) |
+
+Original plan:
 
 Each step ends with test -> commit -> entry in `docs/ai-log.md`.
 

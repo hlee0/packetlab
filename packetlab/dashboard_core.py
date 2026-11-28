@@ -10,10 +10,11 @@ http_raw.py and http_fallback.py both use this module the same way, so only the 
 from __future__ import annotations
 
 import json
+import platform
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import experiment
+from . import experiment, tcpinfo
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 # URL -> file. Only this fixed list is served, so path tricks like "/../../etc/passwd" do not work.
@@ -56,12 +57,14 @@ class Dashboard:
     def __init__(self, hub, runner: experiment.ExperimentRunner | None = None) -> None:
         self.hub = hub
         self.runner = runner
+        # Sent to the browser so it can show "N/A" instead of a missing retransmit counter
+        self.platform = {"os": platform.system() or "unknown", "tcp_info": tcpinfo.SUPPORTED}
 
     def is_sse(self, method: str, target: str) -> bool:
         return method == "GET" and _path(target) == SSE_PATH
 
     def open_stream(self) -> "SseStream":
-        return SseStream(self.hub, self.runner)
+        return SseStream(self.hub, self.runner, self.platform)
 
     def handle(self, method: str, target: str, headers: dict, body: bytes) -> Response:
         """Header keys must be lowercase (HTTP header names are case-insensitive)."""
@@ -84,11 +87,18 @@ class Dashboard:
             if method == "POST":
                 return self._start_run(headers, body)
             return json_response(405, {"error": "only GET or POST is allowed"})
+        if path == "/api/stop" and self.runner is not None:
+            if method != "POST":
+                return json_response(405, {"error": "only POST is allowed"})
+            if not _is_json(headers):
+                return json_response(415, {"error": "Content-Type must be application/json"})
+            if not self.runner.request_stop():
+                return json_response(409, {"error": "no experiment is running"})
+            return json_response(200, {"ok": True})
         return json_response(404, {"error": "not found"})
 
     def _start_run(self, headers: dict, body: bytes) -> Response:
-        ctype = headers.get("content-type", "").split(";")[0].strip().lower()
-        if ctype != "application/json":
+        if not _is_json(headers):
             # Security: a <form> on another site cannot send application/json (CSRF protection)
             return json_response(415, {"error": "Content-Type must be application/json"})
         if len(body) > MAX_BODY:
@@ -102,12 +112,17 @@ class Dashboard:
         return json_response(202, {"ok": True, "params": params})
 
 
+def _is_json(headers: dict) -> bool:
+    return headers.get("content-type", "").split(";")[0].strip().lower() == "application/json"
+
+
 class SseStream:
     """SSE message format: 'data: <JSON>\\n\\n'. The blank line (\\n\\n) marks the end of one message."""
 
-    def __init__(self, hub, runner=None) -> None:
+    def __init__(self, hub, runner=None, platform_info: dict | None = None) -> None:
         self.hub = hub
         self.runner = runner
+        self.platform = platform_info
         self._cursors: dict[str, tuple[str | None, int]] = {"tcp": (None, 0), "udp": (None, 0)}
 
     def first_message(self) -> bytes:
@@ -125,5 +140,6 @@ class SseStream:
             "stats": self.hub.snapshot(),
             "series": series,
             "run": self.runner.status() if self.runner else None,
+            "platform": self.platform,
         }
         return b"data: " + json.dumps(msg, separators=(",", ":")).encode() + b"\n\n"
