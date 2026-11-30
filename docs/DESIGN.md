@@ -167,7 +167,7 @@ packetlab/   protocol.py tcp_receiver.py udp_receiver.py control.py stats.py ser
 web/         index.html app.js
 scripts/     netem_lib.sh netem_on.sh netem_off.sh netem_check.sh netstat_retrans.sh
 tests/       pytest
-docs/        DESIGN.md ai-log.md
+docs/        DESIGN.md images/
 ```
 
 ## 7. Milestones (2026-11-18 to 12-01)
@@ -184,7 +184,7 @@ Re-planned on 11/28 after the submission announcement (GitHub link + screenshots
 
 Original plan:
 
-Each step ends with test -> commit -> entry in `docs/ai-log.md`.
+Each step ends with test -> commit.
 
 | # | Dates | Content | Done when |
 |---|---|---|---|

@@ -8,5 +8,4 @@ Computer Networks course project: a tool that compares and visualizes how TCP an
 - Test and commit after finishing each feature
 - I'm a student and need to understand the code: briefly explain new concepts (talk to me in Korean in chat)
 - Exception: only the dashboard HTTP may be swapped for http.server if the schedule slips (docs/DESIGN.md section 4)
-- At each step, record request / what was done / what I learned briefly in docs/ai-log.md
 - See docs/DESIGN.md for the design

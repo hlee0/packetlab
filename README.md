@@ -161,7 +161,7 @@ web/           index.html, app.js
 scripts/       netem_on.sh, netem_off.sh, netem_check.sh (macOS loss injection), netstat_retrans.sh
 results/       recorded measurements, summary table, charts
 tests/         pytest suite, including an end-to-end run of `python -m packetlab`
-docs/          DESIGN.md, ai-log.md, images/
+docs/          DESIGN.md, images/
 ```
 
 ### Tests
@@ -183,4 +183,4 @@ GitHub Actions runs the suite on Windows, macOS and Linux with Python 3.9 and 3.
 
 ## AI usage
 
-This project was built with an AI coding assistant. [docs/ai-log.md](docs/ai-log.md) summarizes my requests and decisions, what the AI did, and the AI mistakes that were corrected.
+This project was built with an AI coding assistant.
