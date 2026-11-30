@@ -307,7 +307,7 @@ For each step, a short record of **my request / what the AI did / what I learned
 
 **Findings**
 - Core message confirmed in every condition: UDP loses about the injected rate; TCP loses nothing but retransmits, and its p95 latency grows with loss while UDP's stays at the injected delay
-- Cross-check: the per-socket counter (`TCP_CONNECTION_INFO`) and the system-wide `netstat` difference agree in every lossy condition (0%/0 ms shows 2 in netstat = other apps' traffic)
+- Cross-check: the per-socket counter (`TCP_CONNECTION_INFO`) and the system-wide `netstat` difference agree closely (corrected in step 13: exact in 14 of 18 lossy runs, off by 1–2 in 4; 0%/0 ms shows 2 in netstat, probably other apps' traffic)
 - **Why retransmits ≠ lost packets (the open question from step 4)**
   - With +50 ms delay, TCP retransmits about 1.7–1.9× the lost packets. netstat shows many *DSACK* reports (54 per run at 5%, 95 at 10%) and *probe timeout → SACK-based rescue retransmit* (39 / 63). So about half the retransmissions were **spurious**: a tail-loss probe resent data that had actually arrived, and the receiver reported the duplicate with DSACK. 95 − 54 ≈ 41 needed retransmissions ≈ the ~50 losses
   - With 0 ms delay, TCP retransmits *fewer* segments than UDP loses (73 vs 101 at 10%). The retransmitted segments carried 536 B on average = about 4.5 of our 118-B packets: TCP is a byte stream, so one retransmission can carry the bytes of several waiting packets at once
@@ -384,3 +384,20 @@ For each step, a short record of **my request / what the AI did / what I learned
 
 **What I learned (draft)**
 - Say exactly what was tested: "measured on macOS" is a fact, "works on Windows with Docker" is only a possibility
+
+## Step 13 — Windows check, install note, corrections before submission (2026-11-30)
+
+**My request**
+- I ran PacketLab on my Windows laptop; the Recorded results tab displays correctly there
+- Add a Python install line to the README
+
+**What the AI did**
+- Added the install line to the README
+- Re-checked README claims against `results/recorded.json` and **corrected its own mistakes**
+  - It had claimed the socket counter matched netstat "in every lossy condition". Actual: exact in 14 of 18 lossy runs, off by 1–2 in 4
+  - It had claimed that with 0 ms delay TCP always retransmits fewer segments than UDP loses. Actual: more at 1% loss (13 vs 7), fewer at 5% and 10%
+  - The +50 ms ratio is 1.6–1.9×, not 1.7–1.9×
+  - Explanations of the spikes and of unnecessary retransmissions are now marked as interpretation, because single spikes were not traced. This also applies to the wording in step 8
+
+**What I learned (draft)**
+- AI-written conclusions must be checked against the raw data before submitting

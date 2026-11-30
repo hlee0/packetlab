@@ -97,7 +97,8 @@ def summary_markdown(data: dict) -> str:
         "",
         "- *TCP lost* is what the receiving application saw: TCP hides every loss by retransmitting.",
         "- *TCP retransmits* is read from the sender's kernel (`TCP_CONNECTION_INFO`); *netstat check* is the "
-        "system-wide `netstat -s -p tcp` difference over the same run, which should match.",
+        "system-wide `netstat -s -p tcp` difference over the same run, so it can be slightly higher when "
+        "other programs retransmit.",
         "",
     ]
     return "\n".join(lines)

@@ -19,6 +19,7 @@ PacketLab sends the same stream of numbered packets over TCP and UDP at the same
 ## Quick start
 
 **Requirements:** Python 3.9 or newer. Nothing else to install.
+If you don't have Python, install it from <https://www.python.org/downloads/> (on Windows, tick **Add python.exe to PATH** in the installer). Check with `py --version` on Windows or `python3 --version` on macOS/Linux.
 
 Download the code (or use GitHub's **Code → Download ZIP** and unzip it), then open a terminal in that folder:
 
@@ -111,11 +112,12 @@ Measured on macOS 14.2.1 (Apple Silicon). Each run sends 1,000 packets (100 B pa
 
 1. **UDP exposes loss; TCP hides it.** UDP lost about the injected share in every condition. TCP delivered all 1,000 packets every time: the receiving application never saw a gap.
 2. **TCP pays in latency.** UDP's latency stays at the injected delay whatever the loss. TCP's p95 latency grows with loss, up to 358 ms at 10% / +50 ms. The cause is **head-of-line blocking**: TCP delivers bytes in order, so when one segment is lost, every packet behind it waits in the receive buffer until the retransmission arrives. That is the sloped "ramp" in the per-packet chart.
-3. **There are two kinds of spikes.** Short ones, about one extra round trip, are fast/early retransmissions triggered by duplicate ACKs. Long ones of 250–400 ms are retransmission timeouts. The timeouts dominate p95: netstat counted about 8 per run at 10% / 0 ms.
+3. **There are two sizes of spikes.** In the 5% / +50 ms run most are short, reaching about 100 ms (roughly one extra round trip), and two are ramps reaching about 400 ms. This fits fast retransmission (short) and retransmission timeouts (long): netstat counted both kinds of events. That mapping is an interpretation; we did not trace the cause of each individual spike.
 4. **Retransmissions ≠ lost packets.**
-   - With +50 ms delay TCP retransmitted about 1.7–1.9× as many segments as UDP lost packets. netstat shows why: many retransmissions were *spurious*. A tail-loss probe resent data that had in fact arrived, and the receiver reported the duplicate with a DSACK (about 54 per run at 5% / +50 ms). Subtracting those leaves roughly the number of real losses.
-   - With 0 ms delay TCP retransmitted *fewer* segments than UDP lost packets. TCP is a byte stream, so one retransmitted segment carried the bytes of about 4.5 of our packets at once.
-5. **The retransmission count is trustworthy.** The per-socket kernel counter matched the system-wide `netstat -s -p tcp` difference in every lossy condition.
+   - With +50 ms delay TCP retransmitted 1.6–1.9× as many segments as UDP lost packets. A likely reason is *unnecessary* retransmissions: the receiver reported about 54 duplicates per run (DSACK) at 5% / +50 ms, meaning that data had already arrived. netstat is system-wide, so treat these counts as approximate.
+   - With 0 ms delay the ratio was 1.9× at 1% loss but only 0.9× at 5% and 0.7× at 10%. TCP is a byte stream, so one retransmitted segment can carry several of our packets: at 10% it carried 536 B on average, about 4.5 packets of 118 B.
+   - TCP and UDP lose different random packets, so the two counts are not expected to match exactly.
+5. **The retransmission count was cross-checked.** The per-socket kernel counter equaled the system-wide `netstat -s -p tcp` difference in 14 of the 18 runs with loss, and differed by 1–2 in the other 4. netstat also counts other programs' traffic, which can explain the difference.
 
 ---
 

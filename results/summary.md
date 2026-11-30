@@ -16,4 +16,4 @@ Each run: 1000 packets over TCP and UDP side by side, 100 packets/s, 100 B paylo
 | 10% | 50 ms | 102 (10.2%) | 0 | 171 (164–176) | 171 | 108.0 / 358.4 ms | 50.3 / 51.1 ms |
 
 - *TCP lost* is what the receiving application saw: TCP hides every loss by retransmitting.
-- *TCP retransmits* is read from the sender's kernel (`TCP_CONNECTION_INFO`); *netstat check* is the system-wide `netstat -s -p tcp` difference over the same run, which should match.
+- *TCP retransmits* is read from the sender's kernel (`TCP_CONNECTION_INFO`); *netstat check* is the system-wide `netstat -s -p tcp` difference over the same run, so it can be slightly higher when other programs retransmit.
