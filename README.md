@@ -183,4 +183,4 @@ GitHub Actions runs the suite on Windows, macOS and Linux with Python 3.9 and 3.
 
 ## AI usage
 
-This project was built with an AI coding assistant. Each step is recorded in [docs/ai-log.md](docs/ai-log.md): the request, what was done, and what was learned.
+This project was built with an AI coding assistant. [docs/ai-log.md](docs/ai-log.md) summarizes my requests and decisions, what the AI did, and the AI mistakes that were corrected.
